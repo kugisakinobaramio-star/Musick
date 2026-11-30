@@ -14,6 +14,8 @@ export interface ParsedYouTubePlaylistPage {
   sourceEntriesReceived: number;
   continuationToken: string | null;
   clientVersion: string;
+  innertubeApiKey: string;
+  clientContext: Record<string, any> | null;
 }
 
 function extractJsonAfterMarker(html: string, marker: string): unknown | null {
@@ -202,6 +204,8 @@ export function parseYouTubePlaylistPage(html: string): ParsedYouTubePlaylistPag
   const metadata = collectObjects(data, 'playlistMetadataRenderer')[0];
   const primary = collectObjects(data, 'playlistSidebarPrimaryInfoRenderer')[0];
   const clientVersion = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/)?.[1] || '';
+  const innertubeApiKey = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/)?.[1] || '';
+  const clientContext = extractJsonAfterMarker(html, 'INNERTUBE_CONTEXT') as Record<string, any> | null;
   return {
     title: String(metadata?.title || textValue(primary?.title) || 'YouTube Playlist'),
     image: lastThumbnail(primary?.thumbnailRenderer?.playlistVideoThumbnailRenderer?.thumbnail),
@@ -209,6 +213,8 @@ export function parseYouTubePlaylistPage(html: string): ParsedYouTubePlaylistPag
     sourceEntriesReceived: countSourceEntries(data),
     continuationToken: getContinuationToken(data),
     clientVersion,
+    innertubeApiKey,
+    clientContext,
   };
 }
 

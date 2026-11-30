@@ -1097,23 +1097,28 @@ async function fetchYouTubePlaylist(id: string, apiKey = ''): Promise<YouTubePla
         const continuationTimeout = setTimeout(() => continuationController.abort(), 7000);
         let continuationResponse: Response;
         try {
-          continuationResponse = await fetch(
-            'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false',
-            {
-              method: 'POST',
-              signal: continuationController.signal,
-              headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                Origin: 'https://www.youtube.com',
-                Referer: `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`,
-              },
-              body: JSON.stringify({
-                context: { client: { clientName: 'WEB', clientVersion } },
-                continuation: continuationToken,
-              }),
-            }
-          );
+          const continuationUrl = new URL('https://www.youtube.com/youtubei/v1/browse');
+          continuationUrl.searchParams.set('prettyPrint', 'false');
+          if (parsed.innertubeApiKey) continuationUrl.searchParams.set('key', parsed.innertubeApiKey);
+          const continuationContext = parsed.clientContext || {
+            client: { clientName: 'WEB', clientVersion },
+          };
+          continuationResponse = await fetch(continuationUrl.toString(), {
+            method: 'POST',
+            signal: continuationController.signal,
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              Origin: 'https://www.youtube.com',
+              Referer: `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`,
+              'X-YouTube-Client-Name': '1',
+              'X-YouTube-Client-Version': clientVersion,
+            },
+            body: JSON.stringify({
+              context: continuationContext,
+              continuation: continuationToken,
+            }),
+          });
         } finally {
           clearTimeout(continuationTimeout);
         }

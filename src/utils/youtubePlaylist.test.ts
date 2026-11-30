@@ -120,3 +120,19 @@ test('parses official YouTube Data API playlist item pages and pagination metada
   assert.equal(result.entries[0].channel, 'Artist One');
   assert.equal(result.entries[0].image, 'https://i.ytimg.com/first.jpg');
 });
+
+
+test('extracts the public Innertube key and client context for continuation requests', () => {
+  const html = `<script>
+    var ytInitialData = {"contents":{"playlistVideoListRenderer":{"contents":[
+      {"playlistVideoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"Song"}}},
+      {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next-page"}}}}
+    ]}}};
+    var ytcfg = {"INNERTUBE_API_KEY":"public-page-key","INNERTUBE_CLIENT_VERSION":"2.20261130.01.00","INNERTUBE_CONTEXT":{"client":{"clientName":"WEB","clientVersion":"2.20261130.01.00","visitorData":"visitor-token"}}};
+  </script>`;
+  const result = parseYouTubePlaylistPage(html);
+  assert.ok(result);
+  assert.equal(result.innertubeApiKey, 'public-page-key');
+  assert.equal(result.clientContext?.client?.clientName, 'WEB');
+  assert.equal(result.clientContext?.client?.visitorData, 'visitor-token');
+});

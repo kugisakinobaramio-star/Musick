@@ -14,8 +14,8 @@ export interface ParsedYouTubePlaylistPage {
   sourceEntriesReceived: number;
   continuationToken: string | null;
   clientVersion: string;
-  innertubeApiKey: string;
-  clientContext: Record<string, any> | null;
+  innertubeApiKey?: string;
+  clientContext?: Record<string, any> | null;
 }
 
 function extractJsonAfterMarker(html: string, marker: string): unknown | null {

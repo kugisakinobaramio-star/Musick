@@ -46,6 +46,19 @@ test('parses continuation response rows and the next token', () => {
   assert.equal(result.continuationToken, 'third-page');
 });
 
+test('parses modern lockup rows without a legacy playlist renderer', () => {
+  const html = `<script>ytInitialData = {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+    {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+      {"lockupViewModel":{"contentId":"abcdefghijk","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Modern Layout Song"}}}}}
+    ]}}}
+  ]}}};</script>`;
+  const result = parseYouTubePlaylistPage(html);
+  assert.ok(result);
+  assert.equal(result.entries.length, 1);
+  assert.equal(result.entries[0].videoId, 'abcdefghijk');
+  assert.equal(result.entries[0].title, 'Modern Layout Song');
+});
+
 test('parses current lockup playlist rows', () => {
   const html = `<script>ytInitialData = {"contents":{"playlistVideoListRenderer":{"contents":[
     {"lockupViewModel":{"contentId":"abcdefghijk","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Modern Song"}}}}}

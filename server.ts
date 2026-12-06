@@ -1012,7 +1012,11 @@ async function fetchYouTubePlaylistFromDataApi(
   return data;
 }
 
-async function fetchYouTubePlaylist(id: string, apiKey = ''): Promise<YouTubePlaylistPayload | null> {
+async function fetchYouTubePlaylist(
+  id: string,
+  apiKey = '',
+  diagnostics: { dataApi?: string; html?: string; rss?: string; failureStage?: string } = {}
+): Promise<YouTubePlaylistPayload | null> {
   const cached = youtubePlaylistCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
   if (apiKey) {
@@ -1022,9 +1026,12 @@ async function fetchYouTubePlaylist(id: string, apiKey = ''): Promise<YouTubePla
         cacheYouTubePlaylist(id, apiResult);
         return apiResult;
       }
-    } catch {
-      // Preserve the public no-key fallback if the configured API request fails.
+    } catch (error) {
+      diagnostics.dataApi = error instanceof Error ? `error:${error.name}` : 'error:unknown';
     }
+    if (!diagnostics.dataApi) diagnostics.dataApi = 'no-readable-items';
+  } else {
+    diagnostics.dataApi = 'not-configured';
   }
   try {
     // The HTML request itself can be blocked or time out, so keep it separate
@@ -1037,14 +1044,17 @@ async function fetchYouTubePlaylist(id: string, apiKey = ''): Promise<YouTubePla
         9000,
         { Accept: 'text/html,application/xhtml+xml' }
       );
+      diagnostics.html = `http_${response.status}`;
       if (response.ok) {
         const html = await response.text();
+        diagnostics.html += `;bytes_${html.length}`;
         if (html.length <= 12 * 1024 * 1024) {
           parsed = parseYouTubePlaylistPage(html);
-        }
+          diagnostics.html += parsed ? ';parsed' : ';unrecognised_format';
+        } else diagnostics.html += ';too_large';
       }
-    } catch {
-      // Try the public RSS feed below when HTML is blocked or unavailable.
+    } catch (error) {
+      diagnostics.html = error instanceof Error ? `error:${error.name}` : 'error:unknown';
     }
     if (!parsed) {
       // YouTube's public RSS endpoint can expose a small playlist sample even
@@ -1055,8 +1065,10 @@ async function fetchYouTubePlaylist(id: string, apiKey = ''): Promise<YouTubePla
           7000,
           { Accept: 'application/atom+xml,application/xml,text/xml' }
         );
+        diagnostics.rss = `http_${rssResponse.status}`;
         if (rssResponse.ok) {
           const rss = await rssResponse.text();
+          diagnostics.rss += `;bytes_${rss.length}`;
           if (rss.length <= 2 * 1024 * 1024) {
             const rssParsed = parseYouTubePlaylistRss(rss);
             if (rssParsed) {
@@ -1069,14 +1081,19 @@ async function fetchYouTubePlaylist(id: string, apiKey = ''): Promise<YouTubePla
                 clientVersion: '',
               };
               rssFallback = true;
-            }
-          }
+              diagnostics.rss += ';parsed';
+            } else diagnostics.rss += ';unrecognised_format';
+          } else diagnostics.rss += ';too_large';
         }
-      } catch {
-        // Keep the same clear failure response if both public endpoints fail.
+      } catch (error) {
+        diagnostics.rss = error instanceof Error ? `error:${error.name}` : 'error:unknown';
       }
     }
-    if (!parsed) return null;
+    if (!parsed) {
+      diagnostics.failureStage = 'initial_playlist_fetch';
+      return null;
+    }
+    diagnostics.failureStage = 'none';
 
     const entries = [...parsed.entries];
     let sourceEntriesReceived = parsed.sourceEntriesReceived;
@@ -2339,12 +2356,13 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
       res.status(400).json({ ok: false, error: 'Invalid YouTube playlist link' });
       return;
     }
-    const playlist = await fetchYouTubePlaylist(id, youtubeDataApiKey);
+    const diagnostics: { dataApi?: string; html?: string; rss?: string; failureStage?: string } = {};
+    const playlist = await fetchYouTubePlaylist(id, youtubeDataApiKey, diagnostics);
     if (!playlist) {
       res.status(502).json({
         ok: false,
         error: 'YouTube did not provide readable public playlist data. The playlist may be private, unavailable, or temporarily blocked.',
-      });
+        diagnostics,
       return;
     }
     res.setHeader('Cache-Control', 'public, max-age=300');

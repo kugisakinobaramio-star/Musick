@@ -47,10 +47,8 @@ test('parses continuation response rows and the next token', () => {
 });
 
 test('parses modern lockup rows without a legacy playlist renderer', () => {
-  const html = `<script>ytInitialData = {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
-    {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
-      {"lockupViewModel":{"contentId":"abcdefghijk","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Modern Layout Song"}}}}}
-    ]}}}
+  const html = `<script>ytInitialData = {"contents":{"richGridRenderer":{"contents":[
+    {"lockupViewModel":{"contentId":"abcdefghijk","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Modern Layout Song"}}}}}
   ]}}};</script>`;
   const result = parseYouTubePlaylistPage(html);
   assert.ok(result);

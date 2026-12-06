@@ -2363,6 +2363,7 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
         ok: false,
         error: 'YouTube did not provide readable public playlist data. The playlist may be private, unavailable, or temporarily blocked.',
         diagnostics,
+      });
       return;
     }
     res.setHeader('Cache-Control', 'public, max-age=300');

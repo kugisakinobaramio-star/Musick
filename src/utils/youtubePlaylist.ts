@@ -198,7 +198,10 @@ export function parseYouTubePlaylistRss(xml: string): {
 /** Parses the public playlist page's best-effort, undocumented initial data. */
 export function parseYouTubePlaylistPage(html: string): ParsedYouTubePlaylistPage | null {
   const data = extractJsonAfterMarker(html, 'ytInitialData');
-  if (!data || collectObjects(data, 'playlistVideoListRenderer').length === 0) return null;
+  if (!data) return null;
+  // YouTube's newer playlist layout can place lockupViewModel rows outside
+  // playlistVideoListRenderer. parseEntries already understands both formats,
+  // so don't gate parsing on the legacy container being present.
   const entries = parseEntries(data);
   if (entries.length === 0) return null;
   const metadata = collectObjects(data, 'playlistMetadataRenderer')[0];

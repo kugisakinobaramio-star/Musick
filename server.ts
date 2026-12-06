@@ -1048,6 +1048,22 @@ async function fetchYouTubePlaylist(
       if (response.ok) {
         const html = await response.text();
         diagnostics.html += `;bytes_${html.length}`;
+        // Report only boolean page-shape markers. This distinguishes a YouTube
+        // consent/challenge page from a changed initial-data assignment without
+        // logging or returning any page contents, cookies, or tokens.
+        const htmlMarkers = [
+          'ytInitialData',
+          'ytcfg.set',
+          'INNERTUBE_API_KEY',
+          'playlistVideoRenderer',
+          'lockupViewModel',
+          'consent.youtube.com',
+          'consentCookie',
+          'unavailable-message',
+        ];
+        diagnostics.html += ';markers_' + htmlMarkers
+          .map((marker, index) => `${index}:${html.includes(marker) ? 1 : 0}`)
+          .join(',');
         if (html.length <= 12 * 1024 * 1024) {
           parsed = parseYouTubePlaylistPage(html);
           diagnostics.html += parsed ? ';parsed' : ';unrecognised_format';

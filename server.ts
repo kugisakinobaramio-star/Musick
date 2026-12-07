@@ -1207,7 +1207,27 @@ async function fetchYouTubePlaylist(
   }
 }
 
-export async function createApp(options: { mode?: 'node-development' | 'node-production' | 'worker'; youtubeDataApiKey?: string } = {}) {
+async function readBoundedJsonBody(req: express.Request, maxBytes = 16 * 1024): Promise<Record<string, unknown>> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for await (const chunk of req as unknown as AsyncIterable<Uint8Array | string>) {
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    total += bytes.byteLength;
+    if (total > maxBytes) throw new Error('Request body too large.');
+    chunks.push(bytes);
+  }
+  const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid JSON request body.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+interface WorkersAI {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
+export async function createApp(options: { mode?: 'node-development' | 'node-production' | 'worker'; youtubeDataApiKey?: string; ai?: WorkersAI } = {}) {
   const mode = options.mode ?? (process.env.NODE_ENV === 'production' ? 'node-production' : 'node-development');
   cloudflareWorkerRuntime = mode === 'worker';
   const youtubeDataApiKey = options.youtubeDataApiKey || (mode !== 'worker' ? process.env.YOUTUBE_DATA_API_KEY || '' : '');
@@ -1283,6 +1303,91 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
 
   app.get('/api/music/health', (_req, res) => {
     res.json({ ok: true, service: 'harmonia-backend' });
+  });
+
+  // Cloudflare Workers AI powers the first MusicKK assistant provider. User
+  // messages and optional catalogue context are sent only for this request.
+  const aiChatRateLimits = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/music/ai/chat', async (req, res) => {
+    if (!options.ai) {
+      res.status(503).json({ ok: false, error: 'Cloudflare AI is not configured on this backend.' });
+      return;
+    }
+    const now = Date.now();
+    const clientKey = req.get('cf-connecting-ip') || req.ip || req.socket.remoteAddress || 'unknown';
+    let bucket = aiChatRateLimits.get(clientKey);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + 60_000 };
+      aiChatRateLimits.set(clientKey, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > 8) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      res.status(429).json({ ok: false, error: 'AI assistant rate limit reached. Please try again shortly.' });
+      return;
+    }
+    if (aiChatRateLimits.size > 10_000) {
+      for (const [client, limit] of aiChatRateLimits) {
+        if (limit.resetAt <= now) aiChatRateLimits.delete(client);
+        if (aiChatRateLimits.size <= 8_000) break;
+      }
+    }
+
+    try {
+      const body = await readBoundedJsonBody(req);
+      const message = typeof body.message === 'string' ? body.message.trim().slice(0, 1200) : '';
+      if (!message) {
+        res.status(400).json({ ok: false, error: 'Enter a message for the music assistant.' });
+        return;
+      }
+
+      const history = Array.isArray(body.history)
+        ? body.history.slice(-6).flatMap((entry: any) => {
+            if (!entry || !['user', 'assistant'].includes(entry.role) || typeof entry.content !== 'string') return [];
+            return [{ role: entry.role, content: entry.content.slice(0, 1000) }];
+          })
+        : [];
+      const tracks = Array.isArray(body.tracks)
+        ? body.tracks.slice(0, 20).flatMap((track: any) => {
+            if (!track || typeof track !== 'object') return [];
+            const title = typeof track.title === 'string' ? track.title.slice(0, 120) : '';
+            const artist = typeof track.artist === 'string' ? track.artist.slice(0, 120) : '';
+            if (!title) return [];
+            return [{
+              title,
+              artist,
+              language: typeof track.language === 'string' ? track.language.slice(0, 40) : undefined,
+              genre: typeof track.genre === 'string' ? track.genre.slice(0, 60) : undefined,
+              moods: Array.isArray(track.moods) ? track.moods.slice(0, 5).filter((m: unknown) => typeof m === 'string').map((m: string) => m.slice(0, 40)) : undefined,
+            }];
+          })
+        : [];
+
+      const context = tracks.length ? `\nAvailable MusicKK catalogue context (use only these entries when naming specific available tracks):\n${JSON.stringify(tracks)}` : '';
+      const messages = [
+        {
+          role: 'system',
+          content: 'You are MusicKK AI, a helpful music discovery assistant. Help with music search ideas, mood and genre exploration, playlist concepts, and understanding the listener’s stated preferences. Do not claim a song is in the MusicKK catalogue unless it appears in the supplied catalogue context. Never invent playback availability, prices, chart positions, or release dates. If catalogue context is absent, give suggestions as search ideas rather than claiming they are available. Keep answers concise and explain uncertainty. Do not ask for sensitive personal information.' + context,
+        },
+        ...history,
+        { role: 'user', content: message },
+      ];
+      const raw = await options.ai.run('@cf/zai-org/glm-4.7-flash', {
+        messages,
+        max_completion_tokens: 600,
+        temperature: 0.65,
+      }) as any;
+      const answer = raw?.choices?.[0]?.message?.content ?? raw?.response;
+      if (typeof answer !== 'string' || !answer.trim()) {
+        throw new Error('Cloudflare AI returned an empty response.');
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, provider: 'cloudflare', model: '@cf/zai-org/glm-4.7-flash', answer: answer.trim() });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'AI request failed.';
+      const status = /too large/i.test(message) ? 413 : /JSON|Invalid/i.test(message) ? 400 : 502;
+      res.status(status).json({ ok: false, error: status === 502 ? 'Cloudflare AI is temporarily unavailable. Please try again.' : message });
+    }
   });
 
   // Same-origin image proxy with cache + multi-provider cover recovery + dark SVG fallback

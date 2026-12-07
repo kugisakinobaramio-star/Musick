@@ -29,6 +29,7 @@ import {
   type CanonicalEditionPlan,
 } from './src/utils/editionSearch.ts';
 import { mapSpotifyEmbedTrackList, type SpotifyEmbedTrackEntry } from './src/utils/spotifyEmbed.ts';
+import { parseYouTubeDataApiPlaylistPage, parseYouTubePlaylistContinuation, parseYouTubePlaylistPage, parseYouTubePlaylistRss } from './src/utils/youtubePlaylist.ts';
 
 const SAAVN_BASE = 'https://saavn.sumit.co';
 const JIOSAAVN_API_BASE = 'https://www.jiosaavn.com/api.php';
@@ -840,9 +841,396 @@ async function fetchSpotifyEmbedEntity(
   }
 }
 
-export async function createApp(options: { mode?: 'node-development' | 'node-production' | 'worker' } = {}) {
+function parseYouTubePlaylistId(input: string): string | null {
+  const value = String(input || '').trim();
+  if (/^[A-Za-z0-9_-]{10,80}$/.test(value)) return value;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== 'youtube.com' && host !== 'm.youtube.com' && host !== 'music.youtube.com') return null;
+    if (url.pathname !== '/playlist') return null;
+    const id = url.searchParams.get('list') || '';
+    return /^[A-Za-z0-9_-]{10,80}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+interface YouTubePlaylistPayload {
+  kind: 'playlist';
+  provider: 'YouTube';
+  id: string;
+  title: string;
+  subtitle: string;
+  image: string;
+  sourceEntriesReceived: number;
+  sourceEntriesTotal: number;
+  complete: boolean;
+  tracks: StoredTrack[];
+}
+
+const youtubePlaylistCache = new Map<string, { expiresAt: number; data: YouTubePlaylistPayload }>();
+const youtubePlaylistRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+function cacheYouTubePlaylist(id: string, data: YouTubePlaylistPayload): void {
+  const now = Date.now();
+  for (const [key, entry] of youtubePlaylistCache) {
+    if (entry.expiresAt <= now) youtubePlaylistCache.delete(key);
+  }
+  // Keep memory bounded even if clients request many distinct public playlist IDs.
+  while (youtubePlaylistCache.size >= 200) {
+    const oldestKey = youtubePlaylistCache.keys().next().value;
+    if (!oldestKey) break;
+    youtubePlaylistCache.delete(oldestKey);
+  }
+  youtubePlaylistCache.set(id, { expiresAt: now + 10 * 60_000, data });
+}
+
+async function fetchYouTubePlaylistFromDataApi(
+  id: string,
+  apiKey: string
+): Promise<YouTubePlaylistPayload | null> {
+  const maxPages = 10;
+  const maxEntries = 500;
+  let title = 'YouTube Playlist';
+  let playlistImage = '';
+  try {
+    const metadataUrl = new URL('https://youtube.googleapis.com/youtube/v3/playlists');
+    metadataUrl.search = new URLSearchParams({
+      part: 'snippet',
+      id,
+      key: apiKey,
+    }).toString();
+    const metadataResponse = await fetchWithTimeout(metadataUrl.toString(), 6000, {
+      Accept: 'application/json',
+    });
+    if (metadataResponse.ok) {
+      const metadata = await metadataResponse.json() as any;
+      const snippet = metadata?.items?.[0]?.snippet;
+      if (typeof snippet?.title === 'string' && snippet.title) title = snippet.title;
+      const thumbs = snippet?.thumbnails || {};
+      playlistImage = String(
+        thumbs.maxres?.url || thumbs.standard?.url || thumbs.high?.url ||
+        thumbs.medium?.url || thumbs.default?.url || ''
+      );
+    }
+  } catch {
+    // Playlist metadata is optional; playlist items may still be readable.
+  }
+
+  const entries: ReturnType<typeof parseYouTubeDataApiPlaylistPage>['entries'] = [];
+  const seen = new Set<string>();
+  let sourceEntriesReceived = 0;
+  let sourceEntriesTotal = 0;
+  let pageToken = '';
+  let pages = 0;
+  let hasMore = false;
+
+  while (pages < maxPages && entries.length < maxEntries) {
+    const url = new URL('https://youtube.googleapis.com/youtube/v3/playlistItems');
+    const params: Record<string, string> = {
+      part: 'snippet,contentDetails',
+      maxResults: '50',
+      playlistId: id,
+      key: apiKey,
+    };
+    if (pageToken) params.pageToken = pageToken;
+    url.search = new URLSearchParams(params).toString();
+
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(url.toString(), 9000, { Accept: 'application/json' });
+    } catch {
+      hasMore = true;
+      break;
+    }
+    if (!response.ok) {
+      hasMore = true;
+      break;
+    }
+
+    let parsed: ReturnType<typeof parseYouTubeDataApiPlaylistPage>;
+    try {
+      parsed = parseYouTubeDataApiPlaylistPage(await response.json());
+    } catch {
+      hasMore = true;
+      break;
+    }
+    pages += 1;
+    sourceEntriesReceived += parsed.sourceEntriesReceived;
+    sourceEntriesTotal = Math.max(sourceEntriesTotal, parsed.sourceEntriesTotal);
+    for (const entry of parsed.entries) {
+      if (seen.has(entry.videoId)) continue;
+      seen.add(entry.videoId);
+      entries.push(entry);
+      if (entries.length >= maxEntries) break;
+    }
+    if (!parsed.nextPageToken) {
+      pageToken = '';
+      hasMore = false;
+      break;
+    }
+    if (parsed.nextPageToken === pageToken) {
+      hasMore = true;
+      break;
+    }
+    pageToken = parsed.nextPageToken;
+    hasMore = true;
+  }
+  if (pageToken || pages >= maxPages || entries.length >= maxEntries && sourceEntriesReceived < sourceEntriesTotal) {
+    hasMore = true;
+  }
+  if (!pages || !sourceEntriesReceived) return null;
+
+  const tracks: StoredTrack[] = entries.map((entry) => ({
+    id: `yt-${entry.videoId}`,
+    name: entry.title,
+    artist: entry.channel,
+    albumName: title,
+    duration: entry.duration,
+    image: entry.image,
+    language: inferLanguage(entry.title),
+    genre: 'YouTube Playlist',
+    metadataOnly: true,
+    sourceProvider: 'YouTube',
+    sourceAvailability: 'metadata',
+    sourcePageUrl: `https://www.youtube.com/watch?v=${entry.videoId}`,
+  }));
+  const complete = !hasMore && (!sourceEntriesTotal || sourceEntriesReceived >= sourceEntriesTotal);
+  const data: YouTubePlaylistPayload = {
+    kind: 'playlist',
+    provider: 'YouTube',
+    id,
+    title,
+    subtitle: `${sourceEntriesReceived} source entries received · ${entries.length} importable entries${complete ? '' : ' · playlist may be incomplete'}`,
+    image: playlistImage || tracks[0]?.image || '',
+    sourceEntriesReceived,
+    sourceEntriesTotal: sourceEntriesTotal || sourceEntriesReceived,
+    complete,
+    tracks,
+  };
+  return data;
+}
+
+async function fetchYouTubePlaylist(
+  id: string,
+  apiKey = '',
+  diagnostics: { dataApi?: string; html?: string; rss?: string; failureStage?: string } = {}
+): Promise<YouTubePlaylistPayload | null> {
+  const cached = youtubePlaylistCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  if (apiKey) {
+    try {
+      const apiResult = await fetchYouTubePlaylistFromDataApi(id, apiKey);
+      if (apiResult) {
+        cacheYouTubePlaylist(id, apiResult);
+        return apiResult;
+      }
+    } catch (error) {
+      diagnostics.dataApi = error instanceof Error ? `error:${error.name}` : 'error:unknown';
+    }
+    if (!diagnostics.dataApi) diagnostics.dataApi = 'no-readable-items';
+  } else {
+    diagnostics.dataApi = 'not-configured';
+  }
+  try {
+    // The HTML request itself can be blocked or time out, so keep it separate
+    // from the RSS fallback rather than returning before the fallback is tried.
+    let parsed: ReturnType<typeof parseYouTubePlaylistPage> = null;
+    let rssFallback = false;
+    try {
+      const response = await fetchWithTimeout(
+        `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`,
+        9000,
+        { Accept: 'text/html,application/xhtml+xml' }
+      );
+      diagnostics.html = `http_${response.status}`;
+      if (response.ok) {
+        const html = await response.text();
+        diagnostics.html += `;bytes_${html.length}`;
+        // Report only boolean page-shape markers. This distinguishes a YouTube
+        // consent/challenge page from a changed initial-data assignment without
+        // logging or returning any page contents, cookies, or tokens.
+        const htmlMarkers = [
+          'ytInitialData',
+          'ytcfg.set',
+          'INNERTUBE_API_KEY',
+          'playlistVideoRenderer',
+          'lockupViewModel',
+          'consent.youtube.com',
+          'consentCookie',
+          'unavailable-message',
+        ];
+        diagnostics.html += ';markers_' + htmlMarkers
+          .map((marker, index) => `${index}:${html.includes(marker) ? 1 : 0}`)
+          .join(',');
+        if (html.length <= 12 * 1024 * 1024) {
+          parsed = parseYouTubePlaylistPage(html);
+          diagnostics.html += parsed ? ';parsed' : ';unrecognised_format';
+        } else diagnostics.html += ';too_large';
+      }
+    } catch (error) {
+      diagnostics.html = error instanceof Error ? `error:${error.name}` : 'error:unknown';
+    }
+    if (!parsed) {
+      // YouTube's public RSS endpoint can expose a small playlist sample even
+      // when the full HTML page is blocked, consent-gated, or its schema changes.
+      try {
+        const rssResponse = await fetchWithTimeout(
+          `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(id)}`,
+          7000,
+          { Accept: 'application/atom+xml,application/xml,text/xml' }
+        );
+        diagnostics.rss = `http_${rssResponse.status}`;
+        if (rssResponse.ok) {
+          const rss = await rssResponse.text();
+          diagnostics.rss += `;bytes_${rss.length}`;
+          if (rss.length <= 2 * 1024 * 1024) {
+            const rssParsed = parseYouTubePlaylistRss(rss);
+            if (rssParsed) {
+              parsed = {
+                title: rssParsed.title,
+                image: rssParsed.entries[0]?.image || '',
+                entries: rssParsed.entries,
+                sourceEntriesReceived: rssParsed.entries.length,
+                continuationToken: null,
+                clientVersion: '',
+              };
+              rssFallback = true;
+              diagnostics.rss += ';parsed';
+            } else diagnostics.rss += ';unrecognised_format';
+          } else diagnostics.rss += ';too_large';
+        }
+      } catch (error) {
+        diagnostics.rss = error instanceof Error ? `error:${error.name}` : 'error:unknown';
+      }
+    }
+    if (!parsed) {
+      diagnostics.failureStage = 'initial_playlist_fetch';
+      return null;
+    }
+    diagnostics.failureStage = 'none';
+
+    const entries = [...parsed.entries];
+    let sourceEntriesReceived = parsed.sourceEntriesReceived;
+    const seen = new Set(entries.map((entry) => entry.videoId));
+    let continuationToken = parsed.continuationToken;
+    let continuationPages = 0;
+    const maxContinuationPages = 9;
+    const maxPlaylistEntries = 500;
+    const clientVersion = parsed.clientVersion || '2.20250101.00.00';
+
+    // YouTube's public continuation interface is undocumented. Bound the number
+    // of requests and total entries; if the format changes, keep the valid first page.
+    while (continuationToken && continuationPages < maxContinuationPages && entries.length < maxPlaylistEntries) {
+      continuationPages += 1;
+      let parsedContinuation: ReturnType<typeof parseYouTubePlaylistContinuation>;
+      try {
+        const continuationController = new AbortController();
+        const continuationTimeout = setTimeout(() => continuationController.abort(), 7000);
+        let continuationResponse: Response;
+        try {
+          const continuationUrl = new URL('https://www.youtube.com/youtubei/v1/browse');
+          continuationUrl.searchParams.set('prettyPrint', 'false');
+          if (parsed.innertubeApiKey) continuationUrl.searchParams.set('key', parsed.innertubeApiKey);
+          const continuationContext = parsed.clientContext || {
+            client: { clientName: 'WEB', clientVersion },
+          };
+          continuationResponse = await fetch(continuationUrl.toString(), {
+            method: 'POST',
+            signal: continuationController.signal,
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              Origin: 'https://www.youtube.com',
+              Referer: `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`,
+              'X-YouTube-Client-Name': '1',
+              'X-YouTube-Client-Version': clientVersion,
+            },
+            body: JSON.stringify({
+              context: continuationContext,
+              continuation: continuationToken,
+            }),
+          });
+        } finally {
+          clearTimeout(continuationTimeout);
+        }
+        if (!continuationResponse.ok) break;
+        const continuationPayload: unknown = await continuationResponse.json();
+        parsedContinuation = parseYouTubePlaylistContinuation(continuationPayload);
+      } catch {
+        // A blocked or timed-out continuation should not discard the readable first page.
+        break;
+      }
+      sourceEntriesReceived += parsedContinuation.sourceEntriesReceived;
+      for (const entry of parsedContinuation.entries) {
+        if (seen.has(entry.videoId)) continue;
+        seen.add(entry.videoId);
+        entries.push(entry);
+        if (entries.length >= maxPlaylistEntries) break;
+      }
+      if (!parsedContinuation.entries.length || parsedContinuation.continuationToken === continuationToken) break;
+      continuationToken = parsedContinuation.continuationToken;
+    }
+
+    const tracks: StoredTrack[] = entries.map((entry) => ({
+      id: `yt-${entry.videoId}`,
+      name: entry.title,
+      artist: entry.channel,
+      albumName: parsed.title,
+      duration: entry.duration,
+      image: entry.image,
+      language: inferLanguage(entry.title),
+      genre: 'YouTube Playlist',
+      metadataOnly: true,
+      sourceProvider: 'YouTube',
+      sourceAvailability: 'metadata',
+      sourcePageUrl: `https://www.youtube.com/watch?v=${entry.videoId}`,
+    }));
+    const hasMore = rssFallback || Boolean(continuationToken) || entries.length >= maxPlaylistEntries;
+    const data: YouTubePlaylistPayload = {
+      kind: 'playlist',
+      provider: 'YouTube',
+      id,
+      title: parsed.title,
+      subtitle: `${sourceEntriesReceived} source entries received · ${entries.length} importable entries${rssFallback ? ' · limited public RSS sample' : hasMore ? ' · playlist may be incomplete' : ''}`,
+      image: parsed.image || tracks[0]?.image || '',
+      sourceEntriesReceived,
+      sourceEntriesTotal: sourceEntriesReceived,
+      complete: !hasMore,
+      tracks,
+    };
+    cacheYouTubePlaylist(id, data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function readBoundedJsonBody(req: express.Request, maxBytes = 16 * 1024): Promise<Record<string, unknown>> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for await (const chunk of req as unknown as AsyncIterable<Uint8Array | string>) {
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    total += bytes.byteLength;
+    if (total > maxBytes) throw new Error('Request body too large.');
+    chunks.push(bytes);
+  }
+  const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid JSON request body.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+interface WorkersAI {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
+export async function createApp(options: { mode?: 'node-development' | 'node-production' | 'worker'; youtubeDataApiKey?: string; ai?: WorkersAI } = {}) {
   const mode = options.mode ?? (process.env.NODE_ENV === 'production' ? 'node-production' : 'node-development');
   cloudflareWorkerRuntime = mode === 'worker';
+  const youtubeDataApiKey = options.youtubeDataApiKey || (mode !== 'worker' ? process.env.YOUTUBE_DATA_API_KEY || '' : '');
   const app = express();
   app.disable('x-powered-by');
 
@@ -915,6 +1303,91 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
 
   app.get('/api/music/health', (_req, res) => {
     res.json({ ok: true, service: 'harmonia-backend' });
+  });
+
+  // Cloudflare Workers AI powers the first MusicKK assistant provider. User
+  // messages and optional catalogue context are sent only for this request.
+  const aiChatRateLimits = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/music/ai/chat', async (req, res) => {
+    if (!options.ai) {
+      res.status(503).json({ ok: false, error: 'Cloudflare AI is not configured on this backend.' });
+      return;
+    }
+    const now = Date.now();
+    const clientKey = req.get('cf-connecting-ip') || req.ip || req.socket.remoteAddress || 'unknown';
+    let bucket = aiChatRateLimits.get(clientKey);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + 60_000 };
+      aiChatRateLimits.set(clientKey, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > 8) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      res.status(429).json({ ok: false, error: 'AI assistant rate limit reached. Please try again shortly.' });
+      return;
+    }
+    if (aiChatRateLimits.size > 10_000) {
+      for (const [client, limit] of aiChatRateLimits) {
+        if (limit.resetAt <= now) aiChatRateLimits.delete(client);
+        if (aiChatRateLimits.size <= 8_000) break;
+      }
+    }
+
+    try {
+      const body = await readBoundedJsonBody(req);
+      const message = typeof body.message === 'string' ? body.message.trim().slice(0, 1200) : '';
+      if (!message) {
+        res.status(400).json({ ok: false, error: 'Enter a message for the music assistant.' });
+        return;
+      }
+
+      const history = Array.isArray(body.history)
+        ? body.history.slice(-6).flatMap((entry: any) => {
+            if (!entry || !['user', 'assistant'].includes(entry.role) || typeof entry.content !== 'string') return [];
+            return [{ role: entry.role, content: entry.content.slice(0, 1000) }];
+          })
+        : [];
+      const tracks = Array.isArray(body.tracks)
+        ? body.tracks.slice(0, 20).flatMap((track: any) => {
+            if (!track || typeof track !== 'object') return [];
+            const title = typeof track.title === 'string' ? track.title.slice(0, 120) : '';
+            const artist = typeof track.artist === 'string' ? track.artist.slice(0, 120) : '';
+            if (!title) return [];
+            return [{
+              title,
+              artist,
+              language: typeof track.language === 'string' ? track.language.slice(0, 40) : undefined,
+              genre: typeof track.genre === 'string' ? track.genre.slice(0, 60) : undefined,
+              moods: Array.isArray(track.moods) ? track.moods.slice(0, 5).filter((m: unknown) => typeof m === 'string').map((m: string) => m.slice(0, 40)) : undefined,
+            }];
+          })
+        : [];
+
+      const context = tracks.length ? `\nAvailable MusicKK catalogue context (use only these entries when naming specific available tracks):\n${JSON.stringify(tracks)}` : '';
+      const messages = [
+        {
+          role: 'system',
+          content: 'You are MusicKK AI, a helpful music discovery assistant. Help with music search ideas, mood and genre exploration, playlist concepts, and understanding the listener’s stated preferences. Do not claim a song is in the MusicKK catalogue unless it appears in the supplied catalogue context. Never invent playback availability, prices, chart positions, or release dates. If catalogue context is absent, give suggestions as search ideas rather than claiming they are available. Keep answers concise and explain uncertainty. Do not ask for sensitive personal information.' + context,
+        },
+        ...history,
+        { role: 'user', content: message },
+      ];
+      const raw = await options.ai.run('@cf/zai-org/glm-4.7-flash', {
+        messages,
+        max_completion_tokens: 600,
+        temperature: 0.65,
+      }) as any;
+      const answer = raw?.choices?.[0]?.message?.content ?? raw?.response;
+      if (typeof answer !== 'string' || !answer.trim()) {
+        throw new Error('Cloudflare AI returned an empty response.');
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, provider: 'cloudflare', model: '@cf/zai-org/glm-4.7-flash', answer: answer.trim() });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'AI request failed.';
+      const status = /too large/i.test(message) ? 413 : /JSON|Invalid/i.test(message) ? 400 : 502;
+      res.status(status).json({ ok: false, error: status === 502 ? 'Cloudflare AI is temporarily unavailable. Please try again.' : message });
+    }
   });
 
   // Same-origin image proxy with cache + multi-provider cover recovery + dark SVG fallback
@@ -1976,6 +2449,111 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
       return;
     }
     res.json({ ok: true, ...entity });
+  });
+
+  // Resolve a single public YouTube video to metadata only. This deliberately
+  // does not extract or proxy YouTube media; playback remains on YouTube.
+  app.get('/api/music/youtube/video', async (req, res) => {
+    const input = String(req.query.url || req.query.id || '').trim();
+    let videoId = '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
+      videoId = input;
+    } else {
+      try {
+        const url = new URL(input);
+        const host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+        if (host === 'youtu.be') videoId = url.pathname.split('/').filter(Boolean)[0] || '';
+        else if (host === 'youtube.com' || host === 'music.youtube.com') {
+          if (url.pathname === '/watch') videoId = url.searchParams.get('v') || '';
+          else if (/^\/(?:shorts|embed)\//.test(url.pathname)) videoId = url.pathname.split('/')[2] || '';
+        }
+      } catch {
+        // Invalid URLs are rejected below.
+      }
+    }
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      res.status(400).json({ ok: false, error: 'Enter a valid YouTube video link.' });
+      return;
+    }
+    try {
+      const endpoint = new URL('https://www.youtube.com/oembed');
+      endpoint.search = new URLSearchParams({
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+        format: 'json',
+      }).toString();
+      const response = await fetchWithTimeout(endpoint.toString(), 7000, { Accept: 'application/json' });
+      if (!response.ok) {
+        res.status(response.status === 404 ? 404 : 502).json({
+          ok: false,
+          error: 'YouTube could not provide public details for this video.',
+        });
+        return;
+      }
+      const data = await response.json() as {
+        title?: string;
+        author_name?: string;
+        thumbnail_url?: string;
+      };
+      if (!data.title) {
+        res.status(502).json({ ok: false, error: 'YouTube returned incomplete video details.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({
+        ok: true,
+        kind: 'track',
+        provider: 'YouTube',
+        id: `youtube-${videoId}`,
+        title: data.title,
+        subtitle: data.author_name || 'YouTube',
+        image: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        sourcePageUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        metadataOnly: true,
+        sourceAvailability: 'metadata',
+      });
+    } catch {
+      res.status(502).json({ ok: false, error: 'YouTube video details are temporarily unavailable.' });
+    }
+  });
+
+  // Best-effort public YouTube playlist import without requiring user login or an API key.
+  app.get('/api/music/youtube/playlist', async (req, res) => {
+    const now = Date.now();
+    const clientKey = req.get('cf-connecting-ip') || req.ip || req.socket.remoteAddress || 'unknown';
+    let bucket = youtubePlaylistRateLimits.get(clientKey);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + 60_000 };
+      youtubePlaylistRateLimits.set(clientKey, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > 20) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      res.status(429).json({ ok: false, error: 'Too many playlist import requests. Please retry shortly.' });
+      return;
+    }
+    if (youtubePlaylistRateLimits.size > 10_000) {
+      for (const [client, limit] of youtubePlaylistRateLimits) {
+        if (limit.resetAt <= now) youtubePlaylistRateLimits.delete(client);
+        if (youtubePlaylistRateLimits.size <= 8_000) break;
+      }
+    }
+    const id = parseYouTubePlaylistId(String(req.query.url || req.query.id || ''));
+    if (!id) {
+      res.status(400).json({ ok: false, error: 'Invalid YouTube playlist link' });
+      return;
+    }
+    const diagnostics: { dataApi?: string; html?: string; rss?: string; failureStage?: string } = {};
+    const playlist = await fetchYouTubePlaylist(id, youtubeDataApiKey, diagnostics);
+    if (!playlist) {
+      res.status(502).json({
+        ok: false,
+        error: 'YouTube did not provide readable public playlist data. The playlist may be private, unavailable, or temporarily blocked.',
+        diagnostics,
+      });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ ok: true, ...playlist });
   });
 
   app.get('/api/music/spotify/playlists', async (_req, res) => {

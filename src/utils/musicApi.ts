@@ -1519,27 +1519,38 @@ export async function fetchSpotifyPlaylists(): Promise<CuratedPlaylist[]> {
   return [];
 }
 
-export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
+export async function resolvePlaylistUrl(urlOrUri: string): Promise<{
   ok: boolean;
   kind?: 'track' | 'album' | 'playlist' | 'artist';
+  provider?: 'Spotify' | 'YouTube';
   id?: string;
   title?: string;
   subtitle?: string;
   image?: string;
   sourceEntriesReceived?: number;
+  sourceEntriesTotal?: number;
+  complete?: boolean;
   tracks?: Track[];
   error?: string;
 }> {
+  const input = urlOrUri.trim();
+  const isYouTube = /(?:(?:www\.|m\.|music\.)?youtube\.com\/playlist\?)/i.test(input);
+  const endpoint = isYouTube
+    ? `/api/music/youtube/playlist?url=${encodeURIComponent(input)}`
+    : `/api/music/spotify/resolve?url=${encodeURIComponent(input)}`;
   try {
-    const res = await fetch(apiUrl(`/api/music/spotify/resolve?url=${encodeURIComponent(urlOrUri.trim())}`));
-    const json = (await res.json()) as {
+    const res = await fetch(apiUrl(endpoint));
+    const json = await res.json() as {
       ok?: boolean;
       kind?: 'track' | 'album' | 'playlist' | 'artist';
+      provider?: 'Spotify' | 'YouTube';
       id?: string;
       title?: string;
       subtitle?: string;
       image?: string;
       sourceEntriesReceived?: number;
+      sourceEntriesTotal?: number;
+      complete?: boolean;
       tracks?: Track[];
       error?: string;
     };
@@ -1547,12 +1558,57 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
       return {
         ...json,
         ok: true,
+        provider: json.provider || (isYouTube ? 'YouTube' : 'Spotify'),
         image: toProxiedImageUrl(json.image) || ARTWORK.englishVinyl,
         tracks: json.tracks.map(normalizeRemoteTrack),
       };
     }
-    return { ok: false, error: json.error || 'Could not load Spotify link' };
+    return { ok: false, error: json.error || 'Could not load this playlist' };
   } catch {
-    return { ok: false, error: 'Network error resolving Spotify link' };
+    return { ok: false, error: 'Network error resolving playlist' };
+  }
+}
+
+/**
+ * Resolve a public YouTube video URL to catalogue metadata.
+ * This does not download audio; the returned item links back to YouTube.
+ */
+export async function resolveYouTubeVideo(urlOrId: string): Promise<{
+  ok: boolean;
+  id?: string;
+  title?: string;
+  subtitle?: string;
+  image?: string;
+  sourcePageUrl?: string;
+  metadataOnly?: boolean;
+  error?: string;
+}> {
+  const input = urlOrId.trim();
+  try {
+    const response = await fetch(apiUrl(`/api/music/youtube/video?url=${encodeURIComponent(input)}`));
+    const json = await response.json() as {
+      ok?: boolean;
+      id?: string;
+      title?: string;
+      subtitle?: string;
+      image?: string;
+      sourcePageUrl?: string;
+      metadataOnly?: boolean;
+      error?: string;
+    };
+    if (!response.ok || !json.ok) {
+      return { ok: false, error: json.error || 'Could not resolve this YouTube video.' };
+    }
+    return {
+      ok: true,
+      id: json.id,
+      title: json.title,
+      subtitle: json.subtitle,
+      image: toProxiedImageUrl(json.image || '') || ARTWORK.englishVinyl,
+      sourcePageUrl: json.sourcePageUrl,
+      metadataOnly: true,
+    };
+  } catch {
+    return { ok: false, error: 'Network error resolving YouTube video.' };
   }
 }

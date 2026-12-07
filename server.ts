@@ -2346,6 +2346,71 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
     res.json({ ok: true, ...entity });
   });
 
+  // Resolve a single public YouTube video to metadata only. This deliberately
+  // does not extract or proxy YouTube media; playback remains on YouTube.
+  app.get('/api/music/youtube/video', async (req, res) => {
+    const input = String(req.query.url || req.query.id || '').trim();
+    let videoId = '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
+      videoId = input;
+    } else {
+      try {
+        const url = new URL(input);
+        const host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+        if (host === 'youtu.be') videoId = url.pathname.split('/').filter(Boolean)[0] || '';
+        else if (host === 'youtube.com' || host === 'music.youtube.com') {
+          if (url.pathname === '/watch') videoId = url.searchParams.get('v') || '';
+          else if (/^\/(?:shorts|embed)\//.test(url.pathname)) videoId = url.pathname.split('/')[2] || '';
+        }
+      } catch {
+        // Invalid URLs are rejected below.
+      }
+    }
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      res.status(400).json({ ok: false, error: 'Enter a valid YouTube video link.' });
+      return;
+    }
+    try {
+      const endpoint = new URL('https://www.youtube.com/oembed');
+      endpoint.search = new URLSearchParams({
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+        format: 'json',
+      }).toString();
+      const response = await fetchWithTimeout(endpoint.toString(), 7000, { Accept: 'application/json' });
+      if (!response.ok) {
+        res.status(response.status === 404 ? 404 : 502).json({
+          ok: false,
+          error: 'YouTube could not provide public details for this video.',
+        });
+        return;
+      }
+      const data = await response.json() as {
+        title?: string;
+        author_name?: string;
+        thumbnail_url?: string;
+      };
+      if (!data.title) {
+        res.status(502).json({ ok: false, error: 'YouTube returned incomplete video details.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({
+        ok: true,
+        kind: 'track',
+        provider: 'YouTube',
+        id: `youtube-${videoId}`,
+        title: data.title,
+        subtitle: data.author_name || 'YouTube',
+        image: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        sourcePageUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        metadataOnly: true,
+        sourceAvailability: 'metadata',
+      });
+    } catch {
+      res.status(502).json({ ok: false, error: 'YouTube video details are temporarily unavailable.' });
+    }
+  });
+
   // Best-effort public YouTube playlist import without requiring user login or an API key.
   app.get('/api/music/youtube/playlist', async (req, res) => {
     const now = Date.now();

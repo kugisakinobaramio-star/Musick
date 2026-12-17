@@ -60,13 +60,14 @@ if len(main_files) != 1:
     sys.exit(f"Expected one generated MainActivity source, found {len(main_files)}.")
 main = main_files[0]
 source = main.read_text(encoding="utf-8")
-package_match = re.search(r"^package\s+([\w.]+)", source, re.M)
+package_match = re.search(r"^package\s+([\w.]+)\s*;", source, re.M)
 if not package_match:
-    sys.exit("Could not determine MainActivity package.")
+    sys.exit("Could not determine MainActivity package declaration.")
 package = package_match.group(1)
 plugin_import = f"import {package}.MusicKKPlaybackPlugin;"
 if plugin_import not in source:
-    source = source.replace(package_match.group(0), package_match.group(0) + "\n\n" + plugin_import, 1)
+    # Insert after the complete package statement, including its semicolon.
+    source = source[:package_match.end()] + "\n\n" + plugin_import + source[package_match.end():]
 if "registerPlugin(MusicKKPlaybackPlugin.class)" not in source:
     source = re.sub(r"(public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\{\s*)",
                     r"\1\n    @Override\n    public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(MusicKKPlaybackPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n", source, count=1)

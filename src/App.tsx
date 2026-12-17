@@ -1,6 +1,8 @@
 import { Compass, Home, Library, Search } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { MediaSession } from '@capgo/capacitor-media-session';
+import { MusicKKPlayback } from './utils/nativeAndroid';
+import { extractSpotifyPlaylistShare } from './utils/spotifyShare';
 import { apiUrl } from './utils/apiUrl';
 import { curateAIRecommendations } from './ai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -261,6 +263,7 @@ export default function App() {
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<Track | null>(null);
   const [spotifyImportOpen, setSpotifyImportOpen] = useState(false);
+  const [spotifyImportInitialUrl, setSpotifyImportInitialUrl] = useState('');
   const [personaliseOpen, setPersonaliseOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
@@ -2398,6 +2401,47 @@ export default function App() {
   );
   const openPersonalise = useCallback(() => setPersonaliseOpen(true), []);
 
+  // Keep Android's foreground service alive only while a track is actively playing.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    if (currentTrack && isPlaying) {
+      void MusicKKPlayback.startPlaybackService().catch(() => {
+        showToast('Android could not keep playback active in the background');
+      });
+    } else {
+      void MusicKKPlayback.stopPlaybackService().catch(() => {});
+    }
+  }, [currentTrack?.id, isPlaying]);
+
+  // Receive Spotify playlist links shared directly from the Spotify Android app.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const applySharedText = (text: string) => {
+      const playlistUrl = extractSpotifyPlaylistShare(text);
+      if (!playlistUrl) {
+        showToast('Shared content is not a Spotify playlist link');
+        return;
+      }
+      setSpotifyImportInitialUrl(playlistUrl);
+      setSpotifyImportOpen(true);
+    };
+    let listener: { remove: () => Promise<void> } | undefined;
+    let active = true;
+    void MusicKKPlayback.getSharedText()
+      .then(({ text }) => { if (active && text) applySharedText(text); })
+      .catch(() => {});
+    void MusicKKPlayback.addListener('sharedText', ({ text }) => {
+      if (active && text) applySharedText(text);
+    }).then((handle) => {
+      listener = handle;
+      if (!active) void handle.remove();
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (listener) void listener.remove();
+    };
+  }, []);
+
   return (
     <div className="musick-app-shell flex h-dvh flex-col overflow-hidden bg-black text-white">
       <audio ref={audioRef} preload="metadata" className="hidden" />
@@ -2905,6 +2949,7 @@ export default function App() {
 
       <SpotifyImportModal
         open={spotifyImportOpen}
+        initialUrl={spotifyImportInitialUrl}
         onClose={() => setSpotifyImportOpen(false)}
         onImportSpotifyUrl={handleImportSpotifyUrl}
       />

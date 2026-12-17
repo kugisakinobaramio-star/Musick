@@ -41,7 +41,8 @@ if share_filter is None:
 
 for permission in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"):
     if root.find(f"./uses-permission[@android:name='{permission}']", {"android": "http://schemas.android.com/apk/res/android"}) is None:
-        ET.SubElement(root, "uses-permission", {ANDROID + "name": permission})
+        permission_node = ET.Element("uses-permission", {ANDROID + "name": permission})
+        root.insert(list(root).index(app), permission_node)
 service = app.find("./service[@android:name='.MusicKKPlaybackService']", {"android": "http://schemas.android.com/apk/res/android"})
 if service is None:
     ET.SubElement(app, "service", {

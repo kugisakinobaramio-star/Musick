@@ -2867,7 +2867,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => navigateTo('search', null)}
-          className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
+          className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
             activeView === 'search' ? 'text-white' : 'text-zinc-400'
           }`}
         >
@@ -2877,7 +2877,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => navigateTo('library', null)}
-          className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
+          className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
             activeView === 'library' ? 'text-white' : 'text-zinc-400'
           }`}
         >

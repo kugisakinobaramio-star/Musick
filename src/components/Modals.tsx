@@ -174,7 +174,7 @@ export function AddToPlaylistModal({
       role="dialog"
       aria-modal="true"
       aria-label="Add track to playlist"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
+      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
       <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
@@ -293,7 +293,7 @@ export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: Spotif
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
+      <div className="musick-modal-panel w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-white">Import Spotify Playlist</h2>
           <button type="button" onClick={onClose} aria-label="Close modal" disabled={resolving} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
@@ -593,7 +593,7 @@ export function PersonaliseModal({
       aria-label="Personalise your MusicKK feed"
       className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141715] shadow-2xl">
+      <div className="musick-modal-panel flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141715] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
           <div className="flex items-center gap-2">
             <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1DB954]/15 text-[#1DB954]">

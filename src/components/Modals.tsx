@@ -374,9 +374,9 @@ export function VideoModal({
       role="dialog"
       aria-modal="true"
       aria-label="Music video player"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-2 backdrop-blur-xs sm:p-4"
+      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/90 p-2 backdrop-blur-xs sm:p-4"
     >
-      <div className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#18181b] shadow-2xl">
+      <div className="musick-modal-panel flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#18181b] shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3">
           <h2 className="truncate text-sm font-extrabold text-white sm:text-base">
             {activeVideo?.title || 'MusicKK Video Search'}

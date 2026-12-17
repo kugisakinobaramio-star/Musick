@@ -2275,7 +2275,7 @@ export default function App() {
     [navigateTo, showToast]
   );
 
-  // Zero-API Spotify link streaming handler
+  // Resolve Spotify playlist metadata through the existing API endpoint. Backend stays unchanged.
   const handleImportSpotifyUrl = useCallback(
     async (rawUrl: string): Promise<{ ok: boolean; error?: string }> => {
       const res = await resolveSpotifyUrl(rawUrl);
@@ -2399,7 +2399,7 @@ export default function App() {
   const openPersonalise = useCallback(() => setPersonaliseOpen(true), []);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-black text-white">
+    <div className="musick-app-shell flex h-dvh flex-col overflow-hidden bg-black text-white">
       <audio ref={audioRef} preload="metadata" className="hidden" />
       <audio ref={audioRef2} preload="metadata" className="hidden" />
       <div
@@ -2849,7 +2849,7 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="grid grid-cols-4 border-t border-white/[0.08] bg-black py-1.5 lg:hidden"
+        className="musick-mobile-nav grid grid-cols-4 border-t border-white/[0.08] bg-black py-1.5 lg:hidden"
       >
         <button
           type="button"

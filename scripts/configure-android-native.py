@@ -39,8 +39,9 @@ if share_filter is None:
     ET.SubElement(share_filter, "category", {ANDROID + "name": "android.intent.category.DEFAULT"})
     ET.SubElement(share_filter, "data", {ANDROID + "mimeType": "text/plain"})
 
-ET.SubElement(root, "uses-permission", {ANDROID + "name": "android.permission.FOREGROUND_SERVICE"})
-ET.SubElement(root, "uses-permission", {ANDROID + "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"})
+for permission in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"):
+    if root.find(f"./uses-permission[@android:name='{permission}']", {"android": "http://schemas.android.com/apk/res/android"}) is None:
+        ET.SubElement(root, "uses-permission", {ANDROID + "name": permission})
 service = app.find("./service[@android:name='.MusicKKPlaybackService']", {"android": "http://schemas.android.com/apk/res/android"})
 if service is None:
     ET.SubElement(app, "service", {
@@ -104,7 +105,7 @@ public final class MusicKKPlaybackService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(this, CHANNEL)
             : new Notification.Builder(this);
-        builder.setSmallIcon(getApplicationInfo().icon)
+        builder.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("MusicKK")
             .setContentText("Audio playback is active")
             .setOngoing(true)
@@ -151,7 +152,7 @@ public final class MusicKKPlaybackPlugin extends Plugin {
         captureShare(getActivity().getIntent());
     }
 
-    @Override protected void handleOnNewIntent(Intent intent) {
+    @Override public void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
         captureShare(intent);
     }

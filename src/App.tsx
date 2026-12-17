@@ -2854,14 +2854,14 @@ export default function App() {
         <button
           type="button"
           onClick={() => navigateTo('home', null)}
-          className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
+          className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
             activeView === 'home' ? 'text-white' : 'text-zinc-400'
           }`}
         >
           <Home className="h-5 w-5" />
           <span>Home</span>
         </button>
-        <button type="button" onClick={() => navigateTo('discover', null)} className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${activeView === 'discover' ? 'text-white' : 'text-zinc-400'}`}>
+        <button type="button" onClick={() => navigateTo('discover', null)} className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${activeView === 'discover' ? 'text-white' : 'text-zinc-400'}`}>
           <Compass className="h-5 w-5" /><span>Discover</span>
         </button>
         <button

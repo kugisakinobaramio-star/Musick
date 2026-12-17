@@ -292,7 +292,7 @@ export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: Spotif
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
+    <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
       <div className="musick-modal-panel w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-white">Import Spotify Playlist</h2>
@@ -591,7 +591,7 @@ export function PersonaliseModal({
       role="dialog"
       aria-modal="true"
       aria-label="Personalise your MusicKK feed"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
+      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
       <div className="musick-modal-panel flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141715] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">

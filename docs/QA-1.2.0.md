@@ -34,6 +34,8 @@ Run this on a clean install and on an upgrade from the current stable APK. Recor
 - [ ] Play the downloaded track in airplane mode.
 - [ ] Restart the app offline and verify the download remains available.
 - [ ] Remove a download and verify storage is reclaimed.
+- [ ] Rapidly tap download/remove on one track; only one operation should run at a time.
+- [ ] Start a collection download and a single-track download with an overlapping track; the same track must not be processed twice.
 - [ ] Preview-only, metadata-only, and restricted sources are not offered as valid offline downloads.
 
 ## Lyrics and accessibility

@@ -1531,8 +1531,18 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch(apiUrl(`/api/music/spotify/resolve?url=${encodeURIComponent(urlOrUri.trim())}`));
-    const json = (await res.json()) as {
+    const normalizedInput = urlOrUri.trim();
+    if (!normalizedInput) return { ok: false, error: 'Paste a Spotify playlist link first.' };
+    const res = await fetch(apiUrl(`/api/music/spotify/resolve?url=${encodeURIComponent(normalizedInput)}`));
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: res.status === 404
+          ? 'Spotify import is unavailable on the current service.'
+          : `Spotify import service returned an error (${res.status}). Try again shortly.`,
+      };
+    }
+    let json: {
       ok?: boolean;
       kind?: 'track' | 'album' | 'playlist' | 'artist';
       id?: string;
@@ -1543,6 +1553,11 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
       tracks?: Track[];
       error?: string;
     };
+    try {
+      json = await res.json() as typeof json;
+    } catch {
+      return { ok: false, error: 'Spotify import service returned an unreadable response.' };
+    }
     if (json.ok && json.tracks?.length) {
       return {
         ...json,
@@ -1553,6 +1568,6 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
     }
     return { ok: false, error: json.error || 'Could not load Spotify link' };
   } catch {
-    return { ok: false, error: 'Network error resolving Spotify link' };
+    return { ok: false, error: 'Could not reach the Spotify import service. Check your connection and retry.' };
   }
 }

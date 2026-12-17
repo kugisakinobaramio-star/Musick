@@ -253,14 +253,22 @@ export function AddToPlaylistModal({
 
 interface SpotifyImportModalProps {
   open: boolean;
+  initialUrl?: string;
   onClose: () => void;
   onImportSpotifyUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
-export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
+export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [resolving, setResolving] = useState(false);
+
+  useEffect(() => {
+    if (open && initialUrl) {
+      setInput(initialUrl);
+      setError('');
+    }
+  }, [open, initialUrl]);
 
   if (!open) return null;
 

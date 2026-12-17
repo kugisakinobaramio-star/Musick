@@ -278,7 +278,7 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
       setError('Paste a Spotify playlist link first.');
       return;
     }
-    if (!isSpotifyLinkOrUri(trimmed) || !/(?:open\.spotify\.com\/playlist\/|spotify:playlist:)/i.test(trimmed)) {
+    if (!isSpotifyLinkOrUri(trimmed) || !/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/|spotify:playlist:)/i.test(trimmed)) {
       setError('Please enter a Spotify playlist link, not a track, album or search term.');
       return;
     }

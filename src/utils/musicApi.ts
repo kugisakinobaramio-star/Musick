@@ -1554,7 +1554,17 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
       error?: string;
     };
     try {
-      json = await res.json() as typeof json;
+      json = await res.json() as {
+        ok?: boolean;
+        kind?: 'track' | 'album' | 'playlist' | 'artist';
+        id?: string;
+        title?: string;
+        subtitle?: string;
+        image?: string;
+        sourceEntriesReceived?: number;
+        tracks?: Track[];
+        error?: string;
+      };
     } catch {
       return { ok: false, error: 'Spotify import service returned an unreadable response.' };
     }

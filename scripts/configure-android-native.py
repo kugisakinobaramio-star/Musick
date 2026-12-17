@@ -169,7 +169,7 @@ public final class MusicKKPlaybackPlugin extends Plugin {
         pendingShareText = text.trim();
         JSObject data = new JSObject();
         data.put("text", pendingShareText);
-        notifyListeners("sharedText", data, true);
+        notifyListeners("sharedText", data, false);
     }
 
     @PluginMethod public void getSharedText(PluginCall call) {

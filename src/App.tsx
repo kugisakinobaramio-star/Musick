@@ -272,6 +272,9 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string>('');
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(() => new Set());
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(() => new Set());
+  // State updates are asynchronous; this ref prevents same-track operations from
+  // racing before React has rendered the downloading state.
+  const downloadLocksRef = useRef<Set<string>>(new Set());
 
   // Refs for audio control and main scroll reset
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
@@ -361,7 +364,8 @@ export default function App() {
       showToast('This provider supports online listening only in MusicKK.');
       return;
     }
-    if (downloadingIds.has(track.id)) return;
+    if (downloadLocksRef.current.has(track.id)) return;
+    downloadLocksRef.current.add(track.id);
     setDownloadingIds((current) => new Set(current).add(track.id));
     try {
       if (downloadedIds.has(track.id)) {
@@ -382,13 +386,14 @@ export default function App() {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not update offline downloads.');
     } finally {
+      downloadLocksRef.current.delete(track.id);
       setDownloadingIds((current) => {
         const next = new Set(current);
         next.delete(track.id);
         return next;
       });
     }
-  }, [downloadedIds, downloadingIds, quality, showToast]);
+  }, [downloadedIds, quality, showToast]);
 
   const handleDownloadAll = useCallback(async (tracks: Track[]) => {
     const downloadableTracks = tracks.filter(
@@ -400,12 +405,17 @@ export default function App() {
     }
 
     const removeAll = isCollectionFullyDownloaded(downloadableTracks, downloadedIds);
+    const seenTargets = new Set<string>();
     const targets = downloadableTracks.filter((track) => {
-      if (downloadingIds.has(track.id)) return false;
-      return removeAll ? downloadedIds.has(track.id) : !downloadedIds.has(track.id);
+      if (seenTargets.has(track.id) || downloadLocksRef.current.has(track.id)) return false;
+      if (removeAll ? !downloadedIds.has(track.id) : downloadedIds.has(track.id)) return false;
+      seenTargets.add(track.id);
+      return true;
     });
     if (!targets.length) return;
 
+    // Acquire every lock synchronously before starting either worker.
+    targets.forEach((track) => downloadLocksRef.current.add(track.id));
     setDownloadingIds((current) => {
       const next = new Set(current);
       targets.forEach((t) => next.add(t.id));
@@ -437,6 +447,7 @@ export default function App() {
         } catch {
           failed += 1;
         } finally {
+          downloadLocksRef.current.delete(track.id);
           setDownloadingIds((current) => {
             const next = new Set(current);
             next.delete(track.id);
@@ -464,7 +475,7 @@ export default function App() {
     } else {
       showToast('Could not download these songs for offline listening.');
     }
-  }, [downloadedIds, downloadingIds, quality, showToast]);
+  }, [downloadedIds, quality, showToast]);
 
   useEffect(() => {
     if (!toastMsg) return;

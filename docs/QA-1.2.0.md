@@ -55,3 +55,20 @@ Run this on a clean install and on an upgrade from the current stable APK. Recor
 - [ ] Debug APK installs and launches on a physical device.
 - [ ] Existing stable install upgrades without losing local data.
 - [ ] Signing identity and release secrets are verified before a stable tag.
+
+
+## Additional Android v1.2.0 regression gates
+
+- [ ] Share a public Spotify playlist from the Spotify app using Android's Share sheet; MusicKK must appear as a target.
+- [ ] Select MusicKK; the Spotify playlist URL must prefill the import dialog exactly once.
+- [ ] Import a valid playlist; verify imported entries, ordering, duplicate tracks and unavailable metadata are preserved.
+- [ ] Share a track or arbitrary text; MusicKK must show a clear unsupported-content message and must not start a playlist import.
+- [ ] Start playback, background MusicKK, lock the screen and wait at least five minutes; audio must continue without the player timer resetting.
+- [ ] Verify Android notification and lock-screen metadata, artwork, play/pause, previous/next and seek controls remain in sync with the app.
+- [ ] Pause playback; the foreground playback service must stop and its persistent service notification must disappear.
+- [ ] Test incoming phone call/audio interruption and resumption; no stuck playing state or overlapping audio.
+- [ ] Swipe MusicKK from recents while playing; verify expected playback continuity, then stop playback from system controls.
+- [ ] Repeat on Android 13 and Android 14+ where available, including notification permission denied.
+- [ ] Test header/status bar, bottom navigation/system navigation, modal keyboard resize, search keyboard and touch targets on a narrow phone screen.
+
+A successful APK build does not satisfy these gates. Physical-device verification is required before v1.2.0 is considered release-ready.

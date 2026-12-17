@@ -85,6 +85,7 @@ import {
   toggleTrackInLiked,
 } from './utils/playerEngine';
 import { partitionStreamCandidates } from './utils/streamCandidates';
+import { acquireKeyedLock, releaseKeyedLock } from './utils/keyedLock';
 import { audioEngine } from './utils/webAudioSynth';
 import {
   downloadTrackForOffline,
@@ -364,8 +365,7 @@ export default function App() {
       showToast('This provider supports online listening only in MusicKK.');
       return;
     }
-    if (downloadLocksRef.current.has(track.id)) return;
-    downloadLocksRef.current.add(track.id);
+    if (!acquireKeyedLock(downloadLocksRef.current, track.id)) return;
     setDownloadingIds((current) => new Set(current).add(track.id));
     try {
       if (downloadedIds.has(track.id)) {
@@ -386,7 +386,7 @@ export default function App() {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not update offline downloads.');
     } finally {
-      downloadLocksRef.current.delete(track.id);
+      releaseKeyedLock(downloadLocksRef.current, track.id);
       setDownloadingIds((current) => {
         const next = new Set(current);
         next.delete(track.id);
@@ -415,7 +415,7 @@ export default function App() {
     if (!targets.length) return;
 
     // Acquire every lock synchronously before starting either worker.
-    targets.forEach((track) => downloadLocksRef.current.add(track.id));
+    targets.forEach((track) => acquireKeyedLock(downloadLocksRef.current, track.id));
     setDownloadingIds((current) => {
       const next = new Set(current);
       targets.forEach((t) => next.add(t.id));

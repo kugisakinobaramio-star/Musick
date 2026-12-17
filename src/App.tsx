@@ -2950,7 +2950,7 @@ export default function App() {
       <SpotifyImportModal
         open={spotifyImportOpen}
         initialUrl={spotifyImportInitialUrl}
-        onClose={() => setSpotifyImportOpen(false)}
+        onClose={() => { setSpotifyImportOpen(false); setSpotifyImportInitialUrl(''); }}
         onImportSpotifyUrl={handleImportSpotifyUrl}
       />
 

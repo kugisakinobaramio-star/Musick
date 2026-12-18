@@ -11,6 +11,10 @@ function tokens(value?: string | string[]): string[] {
     .filter((part) => part.length > 1 && !STOP_WORDS.has(part)));
 }
 
+function normalizeLanguage(value?: string): string {
+  return (value || '').trim().toLocaleLowerCase();
+}
+
 function addWeights(target: Record<string, number>, values: string[], weight: number) {
   for (const value of values) target[value] = (target[value] || 0) + weight;
 }
@@ -33,7 +37,8 @@ export function buildMusicTasteVector(liked: Track[], recent: Track[], guidance:
     addWeights(moods, tokens(track.moods || []), weight);
     addWeights(moods, tokens(track.synthMood), weight * 0.7);
     addWeights(artists, tokens(track.artist), weight * 0.45);
-    if (track.language) languageCounts[track.language] = (languageCounts[track.language] || 0) + weight;
+    const languageKey = normalizeLanguage(track.language);
+    if (languageKey) languageCounts[languageKey] = (languageCounts[languageKey] || 0) + weight;
     if (typeof track.energy === 'number' && Number.isFinite(track.energy)) {
       energyTotal += track.energy * weight; energyWeight += weight;
     }
@@ -45,7 +50,10 @@ export function buildMusicTasteVector(liked: Track[], recent: Track[], guidance:
   recent.forEach((track, index) => addTrack(track, Math.max(0.35, 1.4 - index * 0.07)));
   addWeights(moods, tokens(guidance.preferredMoods || []), 0.65);
   addWeights(artists, tokens(guidance.favoriteArtists || []), 0.65);
-  for (const language of guidance.preferredLanguages || []) languageCounts[language] = (languageCounts[language] || 0) + 1.25;
+  for (const language of guidance.preferredLanguages || []) {
+    const key = normalizeLanguage(language);
+    if (key) languageCounts[key] = (languageCounts[key] || 0) + 1.25;
+  }
   for (const [genre, count] of Object.entries(guidance.genreAffinity || {})) addWeights(genres, tokens(genre), Math.log1p(Math.max(0, count)) * 0.35);
   for (const [artist, count] of Object.entries(guidance.artistAffinity || {})) addWeights(artists, tokens(artist), Math.log1p(Math.max(0, count)) * 0.25);
   if (guidance.targetMood) addWeights(moods, tokens(guidance.targetMood), 1.5);
@@ -73,8 +81,9 @@ export function explainMusicSimilarity(track: Track, taste: MusicTasteVector): {
   const genreScore = weightedOverlap(genres, taste.genres);
   const moodScore = weightedOverlap(moods, taste.moods);
   const artistScore = weightedOverlap(artists, taste.artists);
-  const languageScore = track.language && taste.languageCounts[track.language]
-    ? Math.min(1, taste.languageCounts[track.language] / Math.max(1, taste.sampleSize * 1.5))
+  const languageKey = normalizeLanguage(track.language);
+  const languageScore = languageKey && taste.languageCounts[languageKey]
+    ? Math.min(1, taste.languageCounts[languageKey] / Math.max(1, taste.sampleSize * 1.5))
     : 0;
   const signals: string[] = [];
   let score = genreScore * 0.38 + moodScore * 0.32 + artistScore * 0.12 + languageScore * 0.12;
@@ -82,7 +91,7 @@ export function explainMusicSimilarity(track: Track, taste: MusicTasteVector): {
   if (genres.length) { knownSignals++; if (genreScore > 0.05) signals.push('related genre'); }
   if (moods.length) { knownSignals++; if (moodScore > 0.05) signals.push('similar mood'); }
   if (artists.length) { knownSignals++; if (artistScore > 0.05) signals.push('artist connection'); }
-  if (track.language && Object.keys(taste.languageCounts).length) {
+  if (languageKey && Object.keys(taste.languageCounts).length) {
     knownSignals++;
     if (languageScore > 0.05) signals.push('preferred language');
   }

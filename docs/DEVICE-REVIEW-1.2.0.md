@@ -1,10 +1,10 @@
 # MusicKK v1.2.0 Device Review and Fix Plan
 
 Reviewed recordings supplied in the conversation:
-- `1000153052.mp4` (4:00): app navigation, home, search, library, personalisation and general mobile layout.
-- `1000153053.mp4` (1:24): Android media notification and app/background playback transition.
+- `1000153118.mp4` (4:11): personalisation, home, Discover, search, artist and album views, player, lyrics, keyboard and Android system media surface.
+- `1000153119.mp4` (3:58): Spotify import modal, long-running loading state, imported library and playlist views.
 
-The third previously referenced recording, `1000153054.mp4`, was not present in the latest accessible uploads and remains to be reviewed.
+The review is based on visible recording evidence; it does not establish network behavior or prove device-wide playback reliability.
 
 ## Confirmed visible issues
 
@@ -17,12 +17,14 @@ The third previously referenced recording, `1000153054.mp4`, was not present in 
 - Library and track-list controls are visually dense and several touch targets are undersized.
 - Artist selection and custom-artist entry need clearer spacing and feedback.
 - Album count copy includes a singular/plural grammar defect (for example, `1 tracks`).
+- The Spotify import dialog remains in its generic loading state for a prolonged period, without elapsed-time feedback or meaningful stage information.
+- Artist/search content can show a large empty results area without a clear loading, empty or retry explanation.
 
 ### Playback
 - The Android media notification transitions to a paused state after the app is backgrounded in the supplied recording.
 - Player state and notification state are not reliably consistent.
-- The existing native MediaSession integration exposes metadata, position and action handlers. That alone does not provide a persistent Android foreground playback service.
-- Playback needs a native lifecycle/audio-focus investigation and an Android foreground media playback implementation. Do not claim background playback is fixed based on a web build or notification appearance alone.
+- The existing `@capgo/capacitor-media-session` plugin provides the Android media-session service, metadata, position and action handlers. A second generic foreground service is redundant and can create duplicate notifications.
+- The app still needs physical-device validation for background lifecycle, audio focus, interruption recovery and media-control state. Do not claim background playback is fixed based on a web build or notification appearance alone.
 
 ### Spotify import
 - The import modal currently accepts only playlist URLs/URIs and relies on `resolveSpotifyUrl`.

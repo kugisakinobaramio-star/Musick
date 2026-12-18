@@ -378,3 +378,50 @@ test('taste reset is authoritative and does not resurrect old cloud preferences 
   assert.deepEqual(merged.listeningFeedback, {});
   assert.equal(merged.tasteResetActive, true);
 });
+
+
+test('taste reset tombstone wins even when an old device writes a newer stale snapshot', () => {
+  const local: MusicKKLocalSnapshot = {
+    ...createEmptySnapshot(),
+    updatedAtMs: 7000,
+    tasteResetActive: true,
+    preferredLanguages: [],
+    favoriteArtists: [],
+    preferredMoods: [],
+    artistAffinity: {},
+    languageAffinity: {},
+    genreAffinity: {},
+    playCounts: {},
+    listeningFeedback: {},
+    tasteLikedMap: {},
+    tasteRecentTracks: [],
+  };
+  const staleCloud: MusicKKLocalSnapshot = {
+    ...createEmptySnapshot(),
+    updatedAtMs: 9000,
+    tasteResetActive: false,
+    preferredLanguages: ['Hindi'],
+    favoriteArtists: ['Arijit Singh'],
+    preferredMoods: ['Romantic'],
+    artistAffinity: { 'arijit singh': 20 },
+    languageAffinity: { hindi: 15 },
+    genreAffinity: { bollywood: 12 },
+    playCounts: { 'track-old': 25 },
+    listeningFeedback: { 'track-old': { skips: 8, completions: 2 } },
+    tasteLikedMap: { 'track-old': { id: 'track-old', name: 'Old', artist: 'Arijit Singh', albumName: 'Old', duration: 180, image: '' } },
+    tasteRecentTracks: [{ id: 'track-old', name: 'Old', artist: 'Arijit Singh', albumName: 'Old', duration: 180, image: '' }],
+  };
+
+  const merged = mergeMusicSnapshots(local, staleCloud, { mode: 'merge', nowMs: 10000 });
+  assert.equal(merged.tasteResetActive, true);
+  assert.deepEqual(merged.preferredLanguages, []);
+  assert.deepEqual(merged.favoriteArtists, []);
+  assert.deepEqual(merged.preferredMoods, []);
+  assert.deepEqual(merged.artistAffinity, {});
+  assert.deepEqual(merged.languageAffinity, {});
+  assert.deepEqual(merged.genreAffinity, {});
+  assert.deepEqual(merged.playCounts, {});
+  assert.deepEqual(merged.listeningFeedback, {});
+  assert.deepEqual(merged.tasteLikedMap, {});
+  assert.deepEqual(merged.tasteRecentTracks, []);
+});

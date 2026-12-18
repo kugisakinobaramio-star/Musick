@@ -97,9 +97,9 @@ test('AI curation rotation varies equal-affinity track order across refreshes', 
 
 test('preferred language boosts matching tracks without excluding other languages', () => {
   const candidates = [
-    track({ id: 'hindi', genre: 'pop', language: 'Hindi' }),
-    track({ id: 'japanese', genre: 'pop', language: 'Japanese' }),
-    track({ id: 'unknown', genre: 'pop' }),
+    track({ id: 'hindi', artist: 'Hindi Artist', genre: 'pop', language: 'Hindi' }),
+    track({ id: 'japanese', artist: 'Japanese Artist', genre: 'pop', language: 'Japanese' }),
+    track({ id: 'unknown', artist: 'Unknown Artist', genre: 'pop' }),
   ];
   const result = curateAIRecommendations(candidates, [], [], 10, { preferredLanguages: ['Hindi'] });
   assert.equal(result[0].track.id, 'hindi');

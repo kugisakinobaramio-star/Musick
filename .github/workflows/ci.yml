@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**", "refine/**", "cloudflare/**"]
+    branches: [main, "fix/**", "refine/**", "cloudflare/**", "release/v1.2.0-rc"]
   pull_request:
     branches: [main]
 

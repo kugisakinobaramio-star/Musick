@@ -385,6 +385,9 @@ test('taste reset tombstone wins even when an old device writes a newer stale sn
     ...createEmptySnapshot(),
     updatedAtMs: 7000,
     tasteResetActive: true,
+    displayName: 'Listener',
+    region: 'IN',
+    prioritizeLyrics: true,
     preferredLanguages: [],
     favoriteArtists: [],
     preferredMoods: [],
@@ -400,6 +403,9 @@ test('taste reset tombstone wins even when an old device writes a newer stale sn
     ...createEmptySnapshot(),
     updatedAtMs: 9000,
     tasteResetActive: false,
+    displayName: 'Old Name',
+    region: 'JP',
+    prioritizeLyrics: false,
     preferredLanguages: ['Hindi'],
     favoriteArtists: ['Arijit Singh'],
     preferredMoods: ['Romantic'],
@@ -414,6 +420,9 @@ test('taste reset tombstone wins even when an old device writes a newer stale sn
 
   const merged = mergeMusicSnapshots(local, staleCloud, { mode: 'merge', nowMs: 10000 });
   assert.equal(merged.tasteResetActive, true);
+  assert.equal(merged.displayName, 'Listener');
+  assert.equal(merged.region, 'IN');
+  assert.equal(merged.prioritizeLyrics, true);
   assert.deepEqual(merged.preferredLanguages, []);
   assert.deepEqual(merged.favoriteArtists, []);
   assert.deepEqual(merged.preferredMoods, []);

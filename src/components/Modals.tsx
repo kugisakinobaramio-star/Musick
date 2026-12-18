@@ -342,7 +342,6 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
         <input
           id="spotify-import-input"
           type="url"
-          autoFocus
           value={input}
           onChange={(event) => { setInput(event.target.value); setError(''); }}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void handleSubmit(); } }}

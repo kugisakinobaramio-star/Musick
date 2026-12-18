@@ -94,7 +94,7 @@ export function PlayerBar({
   return (
     <footer aria-label="MusicKK playback bar" className="harmonia-player-shell z-30 shrink-0">
       {/* Mobile Spotify Floating Mini-Player Pill (tappable to expand into full player) */}
-      <div className="mx-2 mb-1 overflow-hidden rounded-lg bg-[#222227] md:hidden">
+      <div className="mx-2 mb-1 overflow-hidden rounded-lg bg-[#222227] lg:hidden">
         <div className="flex items-center gap-2 px-2 py-1.5">
           <button
             type="button"
@@ -180,7 +180,7 @@ export function PlayerBar({
       </div>
 
       {/* Desktop Spotify Edge-to-Edge Now Playing Bar */}
-      <div className="hidden h-[84px] grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-2 px-3 md:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] lg:gap-3 lg:px-4 xl:grid-cols-[minmax(220px,1fr)_minmax(340px,1.45fr)_minmax(260px,1fr)]">
+      <div className="hidden h-[84px] grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-2 px-3 lg:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] lg:gap-3 lg:px-4 xl:grid-cols-[minmax(220px,1fr)_minmax(340px,1.45fr)_minmax(260px,1fr)]">
         {/* Left: Cover art (opens expanded view), Title, Artist, Spotify '+' / green Check */}
         <div className="flex min-w-0 items-center gap-2.5 lg:gap-3">
           <button

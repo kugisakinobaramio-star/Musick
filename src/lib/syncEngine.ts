@@ -672,9 +672,12 @@ export function mergeMusicSnapshots(
     playedTracks[id] = withoutTransientTrackFields(t);
   }
 
-  const tasteResetActive = preferCloudScalar
-    ? Boolean(cloudSnap.tasteResetActive)
-    : Boolean(local.tasteResetActive);
+  const localTasteReset = Boolean(local.tasteResetActive);
+  const cloudTasteReset = Boolean(cloudSnap.tasteResetActive);
+  // A reset is a tombstone, not an ordinary preference update. It must win
+  // over a newer stale snapshot from another device until both sides carry it.
+  const tasteResetActive = localTasteReset || cloudTasteReset;
+  const preferResetCloud = cloudTasteReset && (!localTasteReset || preferCloudScalar);
 
   const displayNameCandidate = preferCloudScalar
     ? (cloudSnap.displayName && cloudSnap.displayName !== 'Listener'
@@ -692,19 +695,19 @@ export function mergeMusicSnapshots(
     // A deliberate taste reset is a profile tombstone: do not union old cloud
     // preferences back into the freshly-cleared profile on the next sync.
     preferredLanguages: tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.preferredLanguages || []) : (local.preferredLanguages || []))
+      ? (preferResetCloud ? (cloudSnap.preferredLanguages || []) : (local.preferredLanguages || []))
       : mergeStringArraysUnique(
           preferCloudScalar ? cloudSnap.preferredLanguages : local.preferredLanguages,
           preferCloudScalar ? local.preferredLanguages : cloudSnap.preferredLanguages
         ),
     favoriteArtists: (tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.favoriteArtists || []) : (local.favoriteArtists || []))
+      ? (preferResetCloud ? (cloudSnap.favoriteArtists || []) : (local.favoriteArtists || []))
       : mergeStringArraysUnique(
           preferCloudScalar ? cloudSnap.favoriteArtists : local.favoriteArtists,
           preferCloudScalar ? local.favoriteArtists : cloudSnap.favoriteArtists
         )).slice(0, 50),
     preferredMoods: (tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.preferredMoods || []) : (local.preferredMoods || []))
+      ? (preferResetCloud ? (cloudSnap.preferredMoods || []) : (local.preferredMoods || []))
       : mergeStringArraysUnique(
           preferCloudScalar ? cloudSnap.preferredMoods : local.preferredMoods,
           preferCloudScalar ? local.preferredMoods : cloudSnap.preferredMoods
@@ -718,24 +721,24 @@ export function mergeMusicSnapshots(
     playlistUpdatedAtMs,
     recentlyPlayed,
     artistAffinity: tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.artistAffinity || {}) : (local.artistAffinity || {}))
+      ? (preferResetCloud ? (cloudSnap.artistAffinity || {}) : (local.artistAffinity || {}))
       : mergeNumberMapsMax(local.artistAffinity, cloudSnap.artistAffinity),
     languageAffinity: tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.languageAffinity || {}) : (local.languageAffinity || {}))
+      ? (preferResetCloud ? (cloudSnap.languageAffinity || {}) : (local.languageAffinity || {}))
       : mergeNumberMapsMax(local.languageAffinity, cloudSnap.languageAffinity),
     genreAffinity: tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.genreAffinity || {}) : (local.genreAffinity || {}))
+      ? (preferResetCloud ? (cloudSnap.genreAffinity || {}) : (local.genreAffinity || {}))
       : mergeNumberMapsMax(local.genreAffinity, cloudSnap.genreAffinity),
     playCounts: tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.playCounts || {}) : (local.playCounts || {}))
+      ? (preferResetCloud ? (cloudSnap.playCounts || {}) : (local.playCounts || {}))
       : playCounts,
     listeningFeedback: tasteResetActive
-      ? (preferCloudScalar ? (cloudSnap.listeningFeedback || {}) : (local.listeningFeedback || {}))
+      ? (preferResetCloud ? (cloudSnap.listeningFeedback || {}) : (local.listeningFeedback || {}))
       : listeningFeedback,
     playedTracks,
     tasteResetActive,
-    tasteLikedMap: preferCloudScalar ? (cloudSnap.tasteLikedMap || {}) : (local.tasteLikedMap || {}),
-    tasteRecentTracks: preferCloudScalar ? (cloudSnap.tasteRecentTracks || []) : (local.tasteRecentTracks || []),
+    tasteLikedMap: preferResetCloud ? (cloudSnap.tasteLikedMap || {}) : (local.tasteLikedMap || {}),
+    tasteRecentTracks: preferResetCloud ? (cloudSnap.tasteRecentTracks || []) : (local.tasteRecentTracks || []),
     volume: preferCloudScalar ? (cloudSnap.volume ?? local.volume ?? 85) : (local.volume ?? cloudSnap.volume ?? 85),
     quality: preferCloudScalar ? (cloudSnap.quality || local.quality || '320kbps') : (local.quality || cloudSnap.quality || '320kbps'),
     eqPreset: preferCloudScalar ? (cloudSnap.eqPreset || local.eqPreset || 'flat') : (local.eqPreset || cloudSnap.eqPreset || 'flat'),

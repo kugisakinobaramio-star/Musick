@@ -126,6 +126,15 @@ function withoutPersistedProviderAudio(track: Track): Track {
   return { ...track, streamUrls: undefined, previewUrl: undefined, offlineAvailable: false };
 }
 
+function readLocalStorageItem(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    // Storage can be disabled by the WebView, browser privacy settings or quota policy.
+    return null;
+  }
+}
+
 function loadLocalSnapshot(): MusicKKLocalSnapshot {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -138,7 +147,7 @@ function loadLocalSnapshot(): MusicKKLocalSnapshot {
 export default function App() {
   const initialSnap = useMemo(() => loadLocalSnapshot(), []);
   const [welcomeSetupComplete] = useState(
-    () => typeof window !== 'undefined' && localStorage.getItem('musick_mood_setup_complete_v1') === 'true'
+    () => readLocalStorageItem('musick_mood_setup_complete_v1') === 'true'
   );
   const [welcomeVisible, setWelcomeVisible] = useState(() => !welcomeSetupComplete);
   // Navigation & history stack

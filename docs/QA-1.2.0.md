@@ -59,13 +59,16 @@ Run this on a clean install and on an upgrade from the current stable APK. Recor
 
 ## Additional Android v1.2.0 regression gates
 
+- [ ] Say “Play [song] on MusicKK” using Gemini/Google Assistant; Android must route a MEDIA_PLAY_FROM_SEARCH request and MusicKK must start the best playable match.
+- [ ] Say “Play [local playlist name] on MusicKK”; MusicKK must find and play that library playlist, or clearly report when it is not present.
+- [ ] Verify Gemini/Assistant pause, resume, next, previous and seek against the active native media session.
 - [ ] Share a public Spotify playlist from the Spotify app using Android's Share sheet; MusicKK must appear as a target.
 - [ ] Select MusicKK; the Spotify playlist URL must prefill the import dialog exactly once.
 - [ ] Import a valid playlist; verify imported entries, ordering, duplicate tracks and unavailable metadata are preserved.
 - [ ] Share a track or arbitrary text; MusicKK must show a clear unsupported-content message and must not start a playlist import.
 - [ ] Start playback, background MusicKK, lock the screen and wait at least five minutes; audio must continue without the player timer resetting.
 - [ ] Verify Android notification and lock-screen metadata, artwork, play/pause, previous/next and seek controls remain in sync with the app.
-- [ ] Pause playback; the foreground playback service must stop and its persistent service notification must disappear.
+- [ ] Pause playback; the MediaSession plugin must publish the paused state and remove/settle its foreground notification according to the plugin lifecycle. No duplicate generic MusicKK service notification may remain.
 - [ ] Test incoming phone call/audio interruption and resumption; no stuck playing state or overlapping audio.
 - [ ] Swipe MusicKK from recents while playing; verify expected playback continuity, then stop playback from system controls.
 - [ ] Repeat on Android 13 and Android 14+ where available, including notification permission denied.

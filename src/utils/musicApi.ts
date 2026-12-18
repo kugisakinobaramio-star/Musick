@@ -1520,7 +1520,7 @@ export async function fetchSpotifyPlaylists(): Promise<CuratedPlaylist[]> {
   return [];
 }
 
-export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
+export async function resolveSpotifyUrl(urlOrUri: string, signal?: AbortSignal): Promise<{
   ok: boolean;
   kind?: 'track' | 'album' | 'playlist' | 'artist';
   id?: string;
@@ -1534,7 +1534,7 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
   try {
     const normalizedInput = normalizeSpotifyShareUrl(urlOrUri);
     if (!normalizedInput) return { ok: false, error: 'Paste a valid Spotify link first.' };
-    const res = await fetch(apiUrl(`/api/music/spotify/resolve?url=${encodeURIComponent(normalizedInput)}`));
+    const res = await fetch(apiUrl(`/api/music/spotify/resolve?url=${encodeURIComponent(normalizedInput)}`), { signal });
     if (!res.ok) {
       return {
         ok: false,
@@ -1578,7 +1578,8 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
       };
     }
     return { ok: false, error: json.error || 'Could not load Spotify link' };
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
     return { ok: false, error: 'Could not reach the Spotify import service. Check your connection and retry.' };
   }
 }

@@ -39,18 +39,17 @@ if share_filter is None:
     ET.SubElement(share_filter, "category", {ANDROID + "name": "android.intent.category.DEFAULT"})
     ET.SubElement(share_filter, "data", {ANDROID + "mimeType": "text/plain"})
 
-for permission in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"):
-    if root.find(f"./uses-permission[@android:name='{permission}']", {"android": "http://schemas.android.com/apk/res/android"}) is None:
-        permission_node = ET.Element("uses-permission", {ANDROID + "name": permission})
-        root.insert(list(root).index(app), permission_node)
-service = app.find("./service[@android:name='.MusicKKPlaybackService']", {"android": "http://schemas.android.com/apk/res/android"})
-if service is None:
-    ET.SubElement(app, "service", {
-        ANDROID + "name": ".MusicKKPlaybackService",
-        ANDROID + "exported": "false",
-        ANDROID + "foregroundServiceType": "mediaPlayback",
-        ANDROID + "stopWithTask": "false",
-    })
+media_search_filter = None
+for intent_filter in activity.findall("intent-filter"):
+    actions = [n.get(ANDROID + "name") for n in intent_filter.findall("action")]
+    if "android.media.action.MEDIA_PLAY_FROM_SEARCH" in actions:
+        media_search_filter = intent_filter
+        break
+if media_search_filter is None:
+    media_search_filter = ET.SubElement(activity, "intent-filter")
+    ET.SubElement(media_search_filter, "action", {ANDROID + "name": "android.media.action.MEDIA_PLAY_FROM_SEARCH"})
+    ET.SubElement(media_search_filter, "category", {ANDROID + "name": "android.intent.category.DEFAULT"})
+
 tree.write(MANIFEST, encoding="utf-8", xml_declaration=True)
 
 # Locate generated Capacitor MainActivity and register the bridge.
@@ -77,64 +76,6 @@ main.write_text(source, encoding="utf-8")
 
 pkg_dir = java_root.joinpath(*package.split("."))
 pkg_dir.mkdir(parents=True, exist_ok=True)
-(pkg_dir / "MusicKKPlaybackService.java").write_text(r'''package PACKAGE;
-
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.Service;
-import android.content.Intent;
-import android.os.Build;
-import android.os.IBinder;
-
-public final class MusicKKPlaybackService extends Service {
-    private static final String CHANNEL = "musick_playback_service";
-    private static final int NOTIFICATION_ID = 8120;
-
-    @Override public void onCreate() {
-        super.onCreate();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                CHANNEL, "MusicKK playback", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Keeps active MusicKK audio playback available in the background.");
-            channel.setSound(null, null);
-            channel.enableVibration(false);
-            getSystemService(NotificationManager.class).createNotificationChannel(channel);
-        }
-    }
-
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? new Notification.Builder(this, CHANNEL)
-            : new Notification.Builder(this);
-        builder.setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("MusicKK")
-            .setContentText("Audio playback is active")
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setVisibility(Notification.VISIBILITY_PUBLIC);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, builder.build(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, builder.build());
-        }
-        return START_NOT_STICKY;
-    }
-
-    @Override public void onTaskRemoved(Intent rootIntent) {
-        // Do not stop: playback is expected to continue when the task is swiped away.
-        super.onTaskRemoved(rootIntent);
-    }
-
-    @Override public void onDestroy() {
-        stopForeground(true);
-        super.onDestroy();
-    }
-
-    @Override public IBinder onBind(Intent intent) { return null; }
-}
-'''.replace("PACKAGE", package), encoding="utf-8")
-
 (pkg_dir / "MusicKKPlaybackPlugin.java").write_text(r'''package PACKAGE;
 
 import android.content.Intent;
@@ -148,15 +89,18 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "MusicKKPlayback")
 public final class MusicKKPlaybackPlugin extends Plugin {
     private String pendingShareText = "";
+    private JSObject pendingMediaSearch;
 
     @Override public void load() {
         super.load();
         captureShare(getActivity().getIntent());
+        captureMediaSearch(getActivity().getIntent());
     }
 
     @Override public void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
         captureShare(intent);
+        captureMediaSearch(intent);
     }
 
     private void captureShare(Intent intent) {
@@ -173,6 +117,26 @@ public final class MusicKKPlaybackPlugin extends Plugin {
         notifyListeners("sharedText", data, false);
     }
 
+    private void captureMediaSearch(Intent intent) {
+        if (intent == null || !"android.media.action.MEDIA_PLAY_FROM_SEARCH".equals(intent.getAction())) return;
+        android.os.Bundle extras = intent.getExtras();
+        String query = extras != null ? extras.getString(android.app.SearchManager.QUERY, "") : "";
+        String focus = extras != null ? extras.getString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "") : "";
+        String title = extras != null ? extras.getString(android.provider.MediaStore.EXTRA_MEDIA_TITLE, "") : "";
+        String artist = extras != null ? extras.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST, "") : "";
+        String album = extras != null ? extras.getString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM, "") : "";
+        String playlist = extras != null ? extras.getString("android.intent.extra.playlist", "") : "";
+        JSObject request = new JSObject();
+        request.put("query", query == null ? "" : query.trim());
+        request.put("focus", focus == null ? "" : focus);
+        request.put("title", title == null ? "" : title.trim());
+        request.put("artist", artist == null ? "" : artist.trim());
+        request.put("album", album == null ? "" : album.trim());
+        request.put("playlist", playlist == null ? "" : playlist.trim());
+        pendingMediaSearch = request;
+        notifyListeners("mediaPlayFromSearch", request, false);
+    }
+
     @PluginMethod public void getSharedText(PluginCall call) {
         JSObject result = new JSObject();
         result.put("text", pendingShareText);
@@ -180,29 +144,11 @@ public final class MusicKKPlaybackPlugin extends Plugin {
         pendingShareText = "";
     }
 
-    @PluginMethod public void startPlaybackService(PluginCall call) {
-        try {
-            Intent service = new Intent(getContext(), MusicKKPlaybackService.class);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                getContext().startForegroundService(service);
-            } else {
-                getContext().startService(service);
-            }
-            call.resolve();
-        } catch (Exception error) {
-            call.reject("Could not start Android background playback service", error);
-        }
-    }
-
-    @PluginMethod public void stopPlaybackService(PluginCall call) {
-        try {
-            getContext().stopService(new Intent(getContext(), MusicKKPlaybackService.class));
-            call.resolve();
-        } catch (Exception error) {
-            call.reject("Could not stop Android background playback service", error);
-        }
+    @PluginMethod public void getPendingMediaSearch(PluginCall call) {
+        JSObject result = pendingMediaSearch;
+        pendingMediaSearch = null;
+        if (result == null) result = new JSObject();
+        call.resolve(result);
     }
 }
 '''.replace("PACKAGE", package), encoding="utf-8")
-
-print("Installed MusicKK foreground playback and Android shared-text bridge.")

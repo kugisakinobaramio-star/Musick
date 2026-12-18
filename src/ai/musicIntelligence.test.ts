@@ -13,7 +13,7 @@ test('music taste vector learns genres and moods independently of language', () 
   const taste = buildMusicTasteVector(liked, []);
   assert.ok(taste.genres.indie > 0);
   assert.ok(taste.moods.romantic > 0);
-  assert.equal(taste.languageCounts.Hindi, 3);
+  assert.equal(taste.languageCounts.hindi, 3);
 });
 
 test('cross-language tracks can be similar while preferred language remains a soft boost', () => {
@@ -45,7 +45,7 @@ test('explicit preferences guide mood, artist and preferred language signals', (
   });
   assert.ok(taste.moods.romantic > 0);
   assert.ok(taste.artists.arijit > 0);
-  assert.equal(taste.languageCounts.Hindi, 1.25);
+  assert.equal(taste.languageCounts.hindi, 1.25);
 });
 
 test('contextual mood mix promotes matching musical tags without language filtering', () => {
@@ -97,7 +97,7 @@ test('AI curation rotation varies equal-affinity track order across refreshes', 
 
 test('preferred language boosts matching tracks without excluding other languages', () => {
   const candidates = [
-    track({ id: 'hindi', artist: 'Hindi Artist', genre: 'pop', language: 'Hindi' }),
+    track({ id: 'hindi', artist: 'Hindi Artist', genre: 'pop', language: ' hInDi ' }),
     track({ id: 'japanese', artist: 'Japanese Artist', genre: 'pop', language: 'Japanese' }),
     track({ id: 'unknown', artist: 'Unknown Artist', genre: 'pop' }),
   ];

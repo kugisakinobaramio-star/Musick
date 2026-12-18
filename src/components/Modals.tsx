@@ -41,6 +41,7 @@ import type {
   VideoResult,
 } from '../types/music';
 import { isSpotifyLinkOrUri, REGION_LABELS } from '../utils/playerEngine';
+import { extractSpotifyPlaylistShare } from '../utils/spotifyShare';
 import { CoverImage } from './CoverImage';
 
 interface CreatePlaylistModalProps {
@@ -285,7 +286,7 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
     setResolving(true);
     setError('');
     try {
-      const result = await onImportSpotifyUrl(trimmed);
+      const result = await onImportSpotifyUrl(canonicalPlaylistUrl);
       if (result.ok) {
         setInput('');
         onClose();

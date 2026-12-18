@@ -2294,16 +2294,20 @@ export default function App() {
   const handleImportSpotifyUrl = useCallback(
     async (
       rawUrl: string,
-      onProgress?: (progress: { stage: string; completed: number; total: number }) => void
+      onProgress?: (progress: { stage: string; completed: number; total: number }) => void,
+      signal?: AbortSignal
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (signal?.aborted) return { ok: false, error: 'Import cancelled.' };
       onProgress?.({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
-      const res = await resolveSpotifyUrl(rawUrl);
+      const res = await resolveSpotifyUrl(rawUrl, signal);
+      if (signal?.aborted) return { ok: false, error: 'Import cancelled.' };
       if (!res.ok || res.kind !== 'playlist' || !res.tracks?.length) {
         return { ok: false, error: res.error || 'This link did not return an importable Spotify playlist.' };
       }
       const importedTracks: Track[] = [];
       onProgress?.({ stage: 'Matching received tracks', completed: 0, total: res.tracks.length });
       for (let offset = 0; offset < res.tracks.length; offset += 4) {
+        if (signal?.aborted) return { ok: false, error: 'Import cancelled. No partial playlist was saved.' };
         const batch = res.tracks.slice(offset, offset + 4);
         const matchedBatch = await Promise.all(batch.map(async (spotifyTrack, batchIndex) => {
           try {
@@ -2339,6 +2343,7 @@ export default function App() {
             previewUrl: undefined,
           };
         }));
+        if (signal?.aborted) return { ok: false, error: 'Import cancelled. No partial playlist was saved.' };
         importedTracks.push(...matchedBatch);
         onProgress?.({
           stage: 'Matching received tracks',
@@ -2346,6 +2351,7 @@ export default function App() {
           total: res.tracks.length,
         });
       }
+      if (signal?.aborted) return { ok: false, error: 'Import cancelled. No partial playlist was saved.' };
       onProgress?.({ stage: 'Saving playlist to your library', completed: res.tracks.length, total: res.tracks.length });
       const playlistId = `spotify-import-${res.id || Date.now()}`;
       const importedPlaylist: CuratedPlaylist = {

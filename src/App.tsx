@@ -1,7 +1,7 @@
 import { Compass, Home, Library, Search } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { MediaSession } from '@capgo/capacitor-media-session';
-import { MusicKKPlayback } from './utils/nativeAndroid';
+import { MusicKKPlayback, type AssistantMediaSearchRequest } from './utils/nativeAndroid';
 import { extractSpotifyPlaylistShare } from './utils/spotifyShare';
 import { apiUrl } from './utils/apiUrl';
 import { curateAIRecommendations } from './ai';
@@ -2413,17 +2413,96 @@ export default function App() {
   );
   const openPersonalise = useCallback(() => setPersonaliseOpen(true), []);
 
-  // Keep Android's foreground service alive only while a track is actively playing.
+  // Handle Android media-search intents sent by Gemini / Google Assistant.
+  const handleAssistantMediaSearch = useCallback(async (request: AssistantMediaSearchRequest) => {
+    const focus = (request.focus || '').toLocaleLowerCase();
+    const playlistName = request.playlist || (focus.includes('playlist') ? request.query : '');
+    if (playlistName) {
+      const target = playlistName.trim().toLocaleLowerCase();
+      const playlist = userPlaylists.find((item) => {
+        const name = item.name.trim().toLocaleLowerCase();
+        return name === target || name.includes(target) || target.includes(name);
+      });
+      if (playlist) {
+        const playableTracks = playlist.tracks.filter((track) => !track.metadataOnly && track.sourceAvailability !== 'metadata');
+        if (playableTracks.length) {
+          navigateTo('home', null);
+          playTrackList(playableTracks, 0);
+          showToast(`Playing playlist: ${playlist.name}`);
+        } else {
+          navigateTo('library', null);
+          showToast('That playlist has no playable tracks yet.');
+        }
+        return;
+      }
+      if (focus.includes('playlist')) {
+        navigateTo('library', null);
+        showToast(`Couldn't find “${playlistName}” in your MusicKK library.`);
+        return;
+      }
+    }
+
+    const query = [request.title, request.artist, request.album].filter(Boolean).join(' ').trim() || request.query.trim();
+    if (!query) {
+      if (queue.length) {
+        navigateTo('home', null);
+        playTrackList(queue, Math.min(currentIndex, queue.length - 1));
+      } else if (recentlyPlayed.length) {
+        navigateTo('home', null);
+        playTrackList(recentlyPlayed, 0);
+      } else if (userPlaylists.length && userPlaylists[0].tracks.length) {
+        navigateTo('home', null);
+        playTrackList(userPlaylists[0].tracks, 0);
+      } else {
+        navigateTo('discover', null);
+        showToast('Choose a track or playlist first, then ask Gemini to play MusicKK.');
+      }
+      return;
+    }
+
+    try {
+      const result = await searchSongs(query, { region, prioritizeLyrics, languageFilter: 'All' });
+      const playableTracks = result.tracks.filter((track) => !track.metadataOnly && track.sourceAvailability !== 'metadata');
+      if (!playableTracks.length) {
+        setSearchQuery(query);
+        navigateTo('search', null);
+        showToast(`No playable match found for “${query}”.`);
+        return;
+      }
+      navigateTo('home', null);
+      playTrackList(playableTracks, 0);
+      showToast(`Playing ${playableTracks[0].name}`);
+    } catch {
+      setSearchQuery(query);
+      navigateTo('search', null);
+      showToast('MusicKK could not complete the voice search. Try again.');
+    }
+  }, [region, prioritizeLyrics, userPlaylists, queue, currentIndex, recentlyPlayed, playTrackList, navigateTo, showToast]);
+
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    if (currentTrack && isPlaying) {
-      void MusicKKPlayback.startPlaybackService().catch(() => {
-        showToast('Android could not keep playback active in the background');
-      });
-    } else {
-      void MusicKKPlayback.stopPlaybackService().catch(() => {});
-    }
-  }, [currentTrack?.id, isPlaying]);
+    let active = true;
+    let listener: { remove: () => Promise<void> } | undefined;
+    const applyRequest = (request: AssistantMediaSearchRequest) => {
+      if (!active) return;
+      if (request.query || request.title || request.artist || request.album || request.playlist) {
+        void handleAssistantMediaSearch(request);
+      }
+    };
+    void MusicKKPlayback.addListener('mediaPlayFromSearch', applyRequest).then(async (handle) => {
+      listener = handle;
+      if (!active) {
+        await handle.remove();
+        return;
+      }
+      const pending = await MusicKKPlayback.getPendingMediaSearch();
+      if (active && pending) applyRequest(pending);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (listener) void listener.remove();
+    };
+  }, [handleAssistantMediaSearch]);
 
   // Receive Spotify playlist links shared directly from the Spotify Android app.
   useEffect(() => {

@@ -106,7 +106,7 @@ export function ExpandedPlayer({
       role="dialog"
       aria-modal="true"
       aria-label="Expanded Now Playing player"
-      className="fixed inset-0 z-50 flex h-dvh flex-col overflow-y-auto bg-gradient-to-b from-[#1f2621] via-[#121212] to-black text-white"
+      className="musick-expanded-player fixed inset-0 z-50 flex h-dvh flex-col overflow-y-auto bg-gradient-to-b from-[#1f2621] via-[#121212] to-black text-white"
     >
       {/* Top Bar */}
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-2.5 sm:px-8 sm:py-4">
@@ -143,7 +143,7 @@ export function ExpandedPlayer({
       <div className="mx-auto grid w-full min-w-0 max-w-6xl flex-none items-start gap-5 px-5 pb-5 pt-1 sm:gap-8 sm:pb-8 sm:pt-2 lg:flex-1 lg:items-center lg:grid-cols-[minmax(300px,420px)_1fr] lg:px-10">
         {/* Left: Cover + Metadata + Full Transport */}
         <div className="mx-auto flex w-full max-w-[420px] flex-col">
-          <div className="mx-auto w-full max-w-[min(420px,36dvh)] overflow-hidden rounded-lg bg-black shadow-2xl lg:max-w-[min(400px,44dvh)]">
+          <div className="musick-expanded-artwork mx-auto w-full max-w-[min(420px,36dvh)] overflow-hidden rounded-lg bg-black shadow-2xl lg:max-w-[min(400px,44dvh)]">
             <CoverImage
               src={track.image}
               alt={track.name}

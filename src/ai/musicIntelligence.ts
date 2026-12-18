@@ -27,7 +27,6 @@ export function buildMusicTasteVector(liked: Track[], recent: Track[], guidance:
   const moods: Record<string, number> = {};
   const artists: Record<string, number> = {};
   const languageCounts: Record<string, number> = {};
-  const skippedArtists: Record<string, number> = {};
   let energyTotal = 0, energyWeight = 0, bpmTotal = 0, bpmWeight = 0;
   const addTrack = (track: Track, weight: number) => {
     addWeights(genres, tokens(track.genre), weight);
@@ -47,11 +46,6 @@ export function buildMusicTasteVector(liked: Track[], recent: Track[], guidance:
   addWeights(moods, tokens(guidance.preferredMoods || []), 0.65);
   addWeights(artists, tokens(guidance.favoriteArtists || []), 0.65);
   for (const language of guidance.preferredLanguages || []) languageCounts[language] = (languageCounts[language] || 0) + 1.25;
-  for (const [trackId, feedback] of Object.entries(guidance.listeningFeedback || {})) {
-    const skips = Math.max(0, feedback?.skips || 0);
-    const completions = Math.max(0, feedback?.completions || 0);
-    if (skips > completions * 1.5 && skips >= 2) skippedArtists[trackId] = Math.min(1, Math.log1p(skips - completions) / 4);
-  }
   for (const [genre, count] of Object.entries(guidance.genreAffinity || {})) addWeights(genres, tokens(genre), Math.log1p(Math.max(0, count)) * 0.35);
   for (const [artist, count] of Object.entries(guidance.artistAffinity || {})) addWeights(artists, tokens(artist), Math.log1p(Math.max(0, count)) * 0.25);
   if (guidance.targetMood) addWeights(moods, tokens(guidance.targetMood), 1.5);

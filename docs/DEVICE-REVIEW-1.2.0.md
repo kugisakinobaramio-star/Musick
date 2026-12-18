@@ -28,7 +28,7 @@ The third previously referenced recording, `1000153054.mp4`, was not present in 
 - The import modal currently accepts only playlist URLs/URIs and relies on `resolveSpotifyUrl`.
 - `resolveSpotifyUrl` calls the existing `/api/music/spotify/resolve` endpoint. The UI comment claiming "Zero-API" import is inaccurate.
 - The backend already contains Spotify embed parsing logic. Keep it unchanged. Diagnose response failures and improve client-side validation, loading, errors and share-intent handoff without modifying server routes or worker code.
-- Native Android `ACTION_SEND` reception must be checked/implemented so a Spotify share can open MusicKK with the shared URL prefilled.
+- Native Android `ACTION_SEND` reception is implemented for Spotify share links. Android `MEDIA_PLAY_FROM_SEARCH` is also declared so Gemini/Google Assistant can request a song or local playlist; voice-search routing is implemented in the client. Device-level assistant discovery and playback still require testing.
 
 ## Implementation order
 
@@ -36,7 +36,7 @@ The third previously referenced recording, `1000153054.mp4`, was not present in 
 2. Redesign the mobile player/navigation footprint and standardise touch targets.
 3. Fix modal sizing, scrolling, keyboard behavior, artist input and form feedback.
 4. Fix Spotify import state/error handling and Android shared-text handoff, using the existing backend endpoint unchanged.
-5. Implement Android foreground media playback with audio focus, notification actions, lifecycle-safe state synchronisation and clean stop behavior.
+5. Use the existing `@capgo/capacitor-media-session` native Android service as the single media-session/foreground-service owner; do not create a second generic foreground service. Verify audio focus, notification actions, lifecycle-safe state synchronisation and clean stop behavior on-device.
 6. Add automated tests for parsing, import states, playback state transitions and native configuration.
 7. Run CI, build the debug APK, inspect artifacts, then perform physical-device QA for foreground, background, lock-screen, notification controls, incoming share intent and keyboard behavior.
 

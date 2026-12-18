@@ -2436,14 +2436,18 @@ export default function App() {
     };
     let listener: { remove: () => Promise<void> } | undefined;
     let active = true;
-    void MusicKKPlayback.getSharedText()
-      .then(({ text }) => { if (active && text) applySharedText(text); })
-      .catch(() => {});
+    // Subscribe before draining the pending intent so a new share arriving
+    // during startup cannot fall into the gap between the read and listener.
     void MusicKKPlayback.addListener('sharedText', ({ text }) => {
       if (active && text) applySharedText(text);
-    }).then((handle) => {
+    }).then(async (handle) => {
       listener = handle;
-      if (!active) void handle.remove();
+      if (!active) {
+        await handle.remove();
+        return;
+      }
+      const pending = await MusicKKPlayback.getSharedText();
+      if (active && pending.text) applySharedText(pending.text);
     }).catch(() => {});
     return () => {
       active = false;

@@ -408,8 +408,8 @@ test('taste reset tombstone wins even when an old device writes a newer stale sn
     genreAffinity: { bollywood: 12 },
     playCounts: { 'track-old': 25 },
     listeningFeedback: { 'track-old': { skips: 8, completions: 2 } },
-    tasteLikedMap: { 'track-old': { id: 'track-old', name: 'Old', artist: 'Arijit Singh', albumName: 'Old', duration: 180, image: '' } },
-    tasteRecentTracks: [{ id: 'track-old', name: 'Old', artist: 'Arijit Singh', albumName: 'Old', duration: 180, image: '' }],
+    tasteLikedMap: { 'track-old': makeTrack('track-old') },
+    tasteRecentTracks: [makeTrack('track-old')],
   };
 
   const merged = mergeMusicSnapshots(local, staleCloud, { mode: 'merge', nowMs: 10000 });

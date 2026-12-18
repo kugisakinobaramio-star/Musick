@@ -2136,6 +2136,7 @@ export default function App() {
     setLanguageAffinity({});
     setGenreAffinity({});
     setPlayCounts({});
+    setListeningFeedback({});
     setPrioritizeLyrics(true);
     setTasteResetActive(true);
     setTasteLikedMap({});

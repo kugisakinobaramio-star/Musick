@@ -1,6 +1,7 @@
 import { preserveTrackAfterFailedRefresh } from './streamRefresh.ts';
 import { getAudioProviderPriority } from './streamCandidates';
 import { apiUrl } from './apiUrl';
+import { normalizeSpotifyShareUrl } from './spotifyShare';
 import {
   ARTWORK,
   SEED_ALBUMS,
@@ -1531,8 +1532,8 @@ export async function resolveSpotifyUrl(urlOrUri: string): Promise<{
   error?: string;
 }> {
   try {
-    const normalizedInput = urlOrUri.trim();
-    if (!normalizedInput) return { ok: false, error: 'Paste a Spotify playlist link first.' };
+    const normalizedInput = normalizeSpotifyShareUrl(urlOrUri);
+    if (!normalizedInput) return { ok: false, error: 'Paste a valid Spotify link first.' };
     const res = await fetch(apiUrl(`/api/music/spotify/resolve?url=${encodeURIComponent(normalizedInput)}`));
     if (!res.ok) {
       return {

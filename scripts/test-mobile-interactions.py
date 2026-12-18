@@ -13,6 +13,7 @@ required = {
     "mobile navigation": r"\.musick-mobile-nav button\s*\{[^}]*min-height:\s*44px",
     "modal keyboard scrolling": r"\.musick-modal-panel\s*\{[^}]*overflow-y:\s*auto[^}]*overscroll-behavior-y:\s*contain",
     "small-screen chip height": r"\.harmonia-chip\s*\{[^}]*min-height:\s*40px",
+    "header and expanded-player controls": r"\.harmonia-header button,\s*\.musick-expanded-player button,\s*\.musick-modal-panel button\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px",
 }
 errors = [label for label, pattern in required.items() if not re.search(pattern, css, re.S)]
 if "musick-touch-target" not in download_button:

@@ -12,7 +12,7 @@ function tokens(value?: string | string[]): string[] {
 }
 
 function normalizeLanguage(value?: string): string {
-  return (value || '').trim().toLocaleLowerCase();
+  return (value || '').trim().toLowerCase();
 }
 
 function addWeights(target: Record<string, number>, values: string[], weight: number) {

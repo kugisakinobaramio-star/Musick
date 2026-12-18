@@ -2,11 +2,15 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/v1.2.0-rc"]
     tags: ['android-v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -61,6 +65,9 @@ jobs:
       - name: Sync Capacitor assets and plugins
         run: npx cap sync android
 
+      - name: Configure MusicKK Android playback and Spotify share intents
+        run: python3 scripts/configure-android-native.py
+
       - name: Add Firebase Android app configuration
         env:
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
@@ -77,6 +84,9 @@ jobs:
 
       - name: Verify MusicKK Android splash and launcher branding
         run: python3 scripts/test-android-branding.py
+
+      - name: Verify MusicKK Android playback and share integration
+        run: python3 scripts/test-android-native.py
 
       # Pull requests and ordinary branch builds remain debug-only.
       - name: Build installable debug APK

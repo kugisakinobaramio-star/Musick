@@ -18,7 +18,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { SEED_ARTISTS } from '../data/catalog';
 import { apiUrl } from '../utils/apiUrl';
@@ -41,6 +41,7 @@ import type {
   VideoResult,
 } from '../types/music';
 import { isSpotifyLinkOrUri, REGION_LABELS } from '../utils/playerEngine';
+import { extractSpotifyPlaylistShare } from '../utils/spotifyShare';
 import { CoverImage } from './CoverImage';
 
 interface CreatePlaylistModalProps {
@@ -174,7 +175,7 @@ export function AddToPlaylistModal({
       role="dialog"
       aria-modal="true"
       aria-label="Add track to playlist"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
+      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
       <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
@@ -253,14 +254,41 @@ export function AddToPlaylistModal({
 
 interface SpotifyImportModalProps {
   open: boolean;
+  initialUrl?: string;
   onClose: () => void;
-  onImportSpotifyUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  onImportSpotifyUrl: (
+    url: string,
+    onProgress?: (progress: { stage: string; completed: number; total: number }) => void,
+    signal?: AbortSignal
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
-export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
+export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [resolving, setResolving] = useState(false);
+  const [progress, setProgress] = useState({ stage: 'Connecting to Spotify', completed: 0, total: 0 });
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const importControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (open && initialUrl) {
+      setInput(initialUrl);
+      setError('');
+    }
+  }, [open, initialUrl]);
+
+  useEffect(() => {
+    if (!resolving) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resolving]);
 
   if (!open) return null;
 
@@ -270,33 +298,40 @@ export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: Spotif
       setError('Paste a Spotify playlist link first.');
       return;
     }
-    if (!isSpotifyLinkOrUri(trimmed) || !/(?:open\.spotify\.com\/playlist\/|spotify:playlist:)/i.test(trimmed)) {
+    const canonicalPlaylistUrl = extractSpotifyPlaylistShare(trimmed);
+    if (!isSpotifyLinkOrUri(trimmed) || !canonicalPlaylistUrl) {
       setError('Please enter a Spotify playlist link, not a track, album or search term.');
       return;
     }
+    const controller = new AbortController();
+    importControllerRef.current = controller;
     setResolving(true);
     setError('');
+    setProgress({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
     try {
-      const result = await onImportSpotifyUrl(trimmed);
+      const result = await onImportSpotifyUrl(canonicalPlaylistUrl, setProgress, controller.signal);
       if (result.ok) {
         setInput('');
         onClose();
       } else {
         setError(result.error || 'Could not import this Spotify playlist.');
       }
-    } catch {
-      setError('Playlist import failed. Check your connection and try again.');
+    } catch (error) {
+      setError(controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
+        ? 'Import cancelled. No partial playlist was saved.'
+        : 'Playlist import failed. Check your connection and try again.');
     } finally {
+      if (importControllerRef.current === controller) importControllerRef.current = null;
       setResolving(false);
     }
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
+    <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
+      <div className="musick-modal-panel w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-white">Import Spotify Playlist</h2>
-          <button type="button" onClick={onClose} aria-label="Close modal" disabled={resolving} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
+          <button type="button" onClick={() => { importControllerRef.current?.abort(); if (!resolving) onClose(); }} aria-label="Close modal" disabled={false} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -307,7 +342,6 @@ export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: Spotif
         <input
           id="spotify-import-input"
           type="url"
-          autoFocus
           value={input}
           onChange={(event) => { setInput(event.target.value); setError(''); }}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void handleSubmit(); } }}
@@ -315,9 +349,39 @@ export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: Spotif
           className="mt-3 w-full rounded-lg border border-white/10 bg-[#242429] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
           disabled={resolving}
         />
+        {resolving && (
+          <div className="mt-4 rounded-lg border border-white/10 bg-black/25 p-3" role="status" aria-live="polite">
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="min-w-0 truncate font-semibold text-white">{progress.stage}</span>
+              <span className="shrink-0 tabular-nums text-zinc-400">
+                {progress.total > 0 ? `${progress.completed}/${progress.total}` : `${elapsedSeconds}s`}
+              </span>
+            </div>
+            {progress.total > 0 && (
+              <div
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"
+                role="progressbar"
+                aria-label="Playlist tracks matched"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.completed}
+              >
+                <div
+                  className="h-full rounded-full bg-[#1DB954] transition-[width] duration-200"
+                  style={{ width: `${Math.min(100, (progress.completed / progress.total) * 100)}%` }}
+                />
+              </div>
+            )}
+            <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+              {progress.total > 0
+                ? 'Tracks are matched in small batches. Keep MusicKK open until the import finishes.'
+                : 'Waiting for the playlist response. Large playlists can take longer; this timer shows how long the request has been running.'}
+            </p>
+          </div>
+        )}
         {error && <p role="alert" className="mt-2 text-xs font-medium text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={resolving} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036] disabled:opacity-50">Cancel</button>
+          <button type="button" onClick={() => { if (resolving) importControllerRef.current?.abort(); else onClose(); }} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036]">{resolving ? 'Stop import' : 'Cancel'}</button>
           <button type="button" disabled={resolving || !input.trim()} onClick={() => void handleSubmit()} className="inline-flex items-center gap-1.5 rounded-full bg-[#1DB954] px-4 py-2 text-xs font-extrabold text-black disabled:opacity-60">
             {resolving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {resolving ? 'Importing playlist…' : 'Import Playlist'}
@@ -366,9 +430,9 @@ export function VideoModal({
       role="dialog"
       aria-modal="true"
       aria-label="Music video player"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-2 backdrop-blur-xs sm:p-4"
+      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/90 p-2 backdrop-blur-xs sm:p-4"
     >
-      <div className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#18181b] shadow-2xl">
+      <div className="musick-modal-panel flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#18181b] shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3">
           <h2 className="truncate text-sm font-extrabold text-white sm:text-base">
             {activeVideo?.title || 'MusicKK Video Search'}
@@ -591,9 +655,9 @@ export function PersonaliseModal({
       role="dialog"
       aria-modal="true"
       aria-label="Personalise your MusicKK feed"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
+      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141715] shadow-2xl">
+      <div className="musick-modal-panel flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141715] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
           <div className="flex items-center gap-2">
             <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1DB954]/15 text-[#1DB954]">

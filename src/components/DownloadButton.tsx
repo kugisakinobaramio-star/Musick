@@ -57,7 +57,7 @@ export function DownloadButton({
         aria-label={label}
         aria-pressed={downloaded}
         title={label}
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-all disabled:opacity-60 ${
+        className={`musick-touch-target inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-all disabled:opacity-60 ${
           downloaded
             ? 'border-[#1DB954] bg-[#1DB954]/15 text-[#1DB954] hover:bg-[#1DB954]/25'
             : 'border-white/15 bg-white/[0.06] text-zinc-200 hover:border-white hover:text-white'
@@ -90,7 +90,7 @@ export function DownloadButton({
       aria-label={label}
       aria-pressed={downloaded}
       title={label}
-      className={`grid shrink-0 place-items-center rounded-full transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 ${boxSize} ${
+      className={`musick-touch-target grid shrink-0 place-items-center rounded-full transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 ${boxSize} ${
         downloaded
           ? 'bg-[#1DB954] text-black shadow-sm'
           : downloading

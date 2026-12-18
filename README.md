@@ -22,6 +22,7 @@
 | **Source code** | [GitHub repository](https://github.com/kugisakinobaramio-star/Musick) |
 | **Android APKs** | [GitHub Releases](https://github.com/kugisakinobaramio-star/Musick/releases) |
 | **Latest published Android release** | [v1.1.1](https://github.com/kugisakinobaramio-star/Musick/releases/tag/android-v1.1.1) |
+| **Next release candidate** | `v1.2.0` (in preparation; not published) |
 | **Android application ID** | `com.harmonia.music` |
 
 > **Playback matters:** Search metadata, a short preview and a full playable recording are three different things. Availability depends on the provider, region, licence and embed permissions. MusicKK should only label a track as playable when a usable playback source is actually available.

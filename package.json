@@ -1,7 +1,7 @@
 {
   "name": "harmonia",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "tsx local-server.ts",
@@ -14,7 +14,7 @@
     "dev:cloudflare": "npm run build && wrangler dev",
     "deploy:cloudflare": "npm run build && wrangler deploy",
     "cf:dry-run": "npm run build && wrangler deploy --dry-run",
-    "android:sync": "npm run build && cap sync android && python3 scripts/apply-android-branding.py && python3 scripts/test-android-branding.py",
+    "android:sync": "npm run build && cap sync android && python3 scripts/configure-android-native.py && python3 scripts/apply-android-branding.py && python3 scripts/test-android-branding.py",
     "android:open": "cap open android",
     "test:firestore-rules": "npx --yes firebase-tools@15.37.0 --config firebase.test.json emulators:exec --only firestore --project demo-musick \"node --import tsx --test src/lib/firestore.rules.emulator.test.ts\""
   },

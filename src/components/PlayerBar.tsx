@@ -94,8 +94,8 @@ export function PlayerBar({
   return (
     <footer aria-label="MusicKK playback bar" className="harmonia-player-shell z-30 shrink-0">
       {/* Mobile Spotify Floating Mini-Player Pill (tappable to expand into full player) */}
-      <div className="mx-2 mb-1 overflow-hidden rounded-lg bg-[#222227] md:hidden">
-        <div className="flex items-center gap-2.5 px-2.5 py-2">
+      <div className="mx-2 mb-1 overflow-hidden rounded-lg bg-[#222227] lg:hidden">
+        <div className="flex items-center gap-2 px-2 py-1.5">
           <button
             type="button"
             onClick={onOpenExpanded}
@@ -105,7 +105,7 @@ export function PlayerBar({
             <CoverImage
               src={currentTrack?.image}
               alt={currentTrack?.name || 'Now Playing'}
-              className="h-10 w-10 shrink-0 rounded object-cover"
+              className="h-9 w-9 shrink-0 rounded object-cover"
             />
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-bold text-white">
@@ -133,7 +133,7 @@ export function PlayerBar({
             disabled={!hasTrack}
             aria-label={isLiked ? 'Remove from Liked Songs (mini player)' : 'Save to Liked Songs (mini player)'}
             aria-pressed={isLiked}
-            className={`grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:opacity-40 ${
+            className={`harmonia-mini-player-action grid h-10 w-10 shrink-0 place-items-center rounded-full disabled:opacity-40 ${
               isLiked ? 'text-[#1DB954]' : 'text-zinc-300 hover:text-white'
             }`}
           >
@@ -150,7 +150,7 @@ export function PlayerBar({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause mini player' : 'Play mini player'}
-            className="grid h-8 w-8 shrink-0 place-items-center text-white"
+            className="harmonia-mini-player-action grid h-10 w-10 shrink-0 place-items-center text-white"
           >
             {isPlaying ? (
               <Pause className="h-5 w-5 fill-current" />
@@ -161,7 +161,7 @@ export function PlayerBar({
         </div>
 
         {/* Bottom mini progress line inside Spotify mobile pill */}
-        <div className="relative h-3 w-full touch-none bg-white/15">
+        <div className="relative h-1 w-full touch-none bg-white/15">
           <div
             className="pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 bg-white transition-[width] duration-150"
             style={{ width: `${progressPct}%` }}
@@ -180,7 +180,7 @@ export function PlayerBar({
       </div>
 
       {/* Desktop Spotify Edge-to-Edge Now Playing Bar */}
-      <div className="hidden h-[84px] grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-2 px-3 md:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] lg:gap-3 lg:px-4 xl:grid-cols-[minmax(220px,1fr)_minmax(340px,1.45fr)_minmax(260px,1fr)]">
+      <div className="hidden h-[84px] grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-2 px-3 lg:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] lg:gap-3 lg:px-4 xl:grid-cols-[minmax(220px,1fr)_minmax(340px,1.45fr)_minmax(260px,1fr)]">
         {/* Left: Cover art (opens expanded view), Title, Artist, Spotify '+' / green Check */}
         <div className="flex min-w-0 items-center gap-2.5 lg:gap-3">
           <button

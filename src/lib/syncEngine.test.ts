@@ -341,3 +341,96 @@ test('followedArtists cloud sanitizer and snapshot merge respect unfollow tombst
   assert.equal(Object.keys(merged.followedArtists || {}).length, 1);
   assert.equal(merged.followedArtists?.['art-shreya']?.name, 'Shreya Ghoshal');
 });
+
+
+test('taste reset is authoritative and does not resurrect old cloud preferences or feedback', () => {
+  const local: MusicKKLocalSnapshot = {
+    ...createEmptySnapshot(),
+    updatedAtMs: 9000,
+    tasteResetActive: true,
+    preferredLanguages: [],
+    favoriteArtists: [],
+    preferredMoods: [],
+    artistAffinity: {},
+    genreAffinity: {},
+    playCounts: {},
+    listeningFeedback: {},
+  };
+  const cloud: MusicKKLocalSnapshot = {
+    ...createEmptySnapshot(),
+    updatedAtMs: 7000,
+    tasteResetActive: false,
+    preferredLanguages: ['Hindi'],
+    favoriteArtists: ['Arijit Singh'],
+    preferredMoods: ['Romantic'],
+    artistAffinity: { 'arijit singh': 20 },
+    genreAffinity: { 'bollywood': 12 },
+    playCounts: { 'track-old': 25 },
+    listeningFeedback: { 'track-old': { skips: 8, completions: 2 } },
+  };
+  const merged = mergeMusicSnapshots(local, cloud, { mode: 'merge', nowMs: 10000 });
+  assert.deepEqual(merged.preferredLanguages, []);
+  assert.deepEqual(merged.favoriteArtists, []);
+  assert.deepEqual(merged.preferredMoods, []);
+  assert.deepEqual(merged.artistAffinity, {});
+  assert.deepEqual(merged.genreAffinity, {});
+  assert.deepEqual(merged.playCounts, {});
+  assert.deepEqual(merged.listeningFeedback, {});
+  assert.equal(merged.tasteResetActive, true);
+});
+
+
+test('taste reset tombstone wins even when an old device writes a newer stale snapshot', () => {
+  const local: MusicKKLocalSnapshot = {
+    ...createEmptySnapshot(),
+    updatedAtMs: 7000,
+    tasteResetActive: true,
+    displayName: 'Listener',
+    region: 'IN',
+    prioritizeLyrics: true,
+    preferredLanguages: [],
+    favoriteArtists: [],
+    preferredMoods: [],
+    artistAffinity: {},
+    languageAffinity: {},
+    genreAffinity: {},
+    playCounts: {},
+    listeningFeedback: {},
+    tasteLikedMap: {},
+    tasteRecentTracks: [],
+  };
+  const staleCloud: MusicKKLocalSnapshot = {
+    ...createEmptySnapshot(),
+    updatedAtMs: 9000,
+    tasteResetActive: false,
+    displayName: 'Old Name',
+    region: 'JP',
+    prioritizeLyrics: false,
+    preferredLanguages: ['Hindi'],
+    favoriteArtists: ['Arijit Singh'],
+    preferredMoods: ['Romantic'],
+    artistAffinity: { 'arijit singh': 20 },
+    languageAffinity: { hindi: 15 },
+    genreAffinity: { bollywood: 12 },
+    playCounts: { 'track-old': 25 },
+    listeningFeedback: { 'track-old': { skips: 8, completions: 2 } },
+    tasteLikedMap: { 'track-old': makeTrack('track-old') },
+    tasteRecentTracks: [makeTrack('track-old')],
+  };
+
+  const merged = mergeMusicSnapshots(local, staleCloud, { mode: 'merge', nowMs: 10000 });
+  assert.equal(merged.tasteResetActive, true);
+  assert.equal(merged.displayName, 'Listener');
+  assert.equal(merged.region, 'IN');
+  assert.equal(merged.prioritizeLyrics, true);
+  assert.deepEqual(merged.preferredLanguages, []);
+  assert.deepEqual(merged.favoriteArtists, []);
+  assert.deepEqual(merged.preferredMoods, []);
+  assert.deepEqual(merged.artistAffinity, {});
+  assert.deepEqual(merged.languageAffinity, {});
+  assert.deepEqual(merged.genreAffinity, {});
+  assert.deepEqual(merged.playCounts, {});
+  assert.deepEqual(merged.listeningFeedback, {});
+  assert.deepEqual(merged.tasteLikedMap, {});
+  assert.deepEqual(merged.tasteRecentTracks, []);
+});

@@ -1,6 +1,8 @@
 import { Compass, Home, Library, Search } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { MediaSession } from '@capgo/capacitor-media-session';
+import { MusicKKPlayback, type AssistantMediaSearchRequest } from './utils/nativeAndroid';
+import { extractSpotifyPlaylistShare } from './utils/spotifyShare';
 import { apiUrl } from './utils/apiUrl';
 import { curateAIRecommendations } from './ai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -85,6 +87,7 @@ import {
   toggleTrackInLiked,
 } from './utils/playerEngine';
 import { partitionStreamCandidates } from './utils/streamCandidates';
+import { acquireKeyedLock, releaseKeyedLock } from './utils/keyedLock';
 import { audioEngine } from './utils/webAudioSynth';
 import {
   downloadTrackForOffline,
@@ -123,6 +126,15 @@ function withoutPersistedProviderAudio(track: Track): Track {
   return { ...track, streamUrls: undefined, previewUrl: undefined, offlineAvailable: false };
 }
 
+function readLocalStorageItem(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    // Storage can be disabled by the WebView, browser privacy settings or quota policy.
+    return null;
+  }
+}
+
 function loadLocalSnapshot(): MusicKKLocalSnapshot {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -135,7 +147,7 @@ function loadLocalSnapshot(): MusicKKLocalSnapshot {
 export default function App() {
   const initialSnap = useMemo(() => loadLocalSnapshot(), []);
   const [welcomeSetupComplete] = useState(
-    () => typeof window !== 'undefined' && localStorage.getItem('musick_mood_setup_complete_v1') === 'true'
+    () => readLocalStorageItem('musick_mood_setup_complete_v1') === 'true'
   );
   const [welcomeVisible, setWelcomeVisible] = useState(() => !welcomeSetupComplete);
   // Navigation & history stack
@@ -221,6 +233,7 @@ export default function App() {
   // Keep post-reset signals separate so old Library history cannot silently
   // repopulate a taste profile that the listener deliberately cleared.
   const [tasteResetActive, setTasteResetActive] = useState(Boolean(initialSnap.tasteResetActive));
+  const tasteResetActiveRef = useRef(Boolean(initialSnap.tasteResetActive));
   const [tasteLikedMap, setTasteLikedMap] = useState<Record<string, Track>>(initialSnap.tasteLikedMap || {});
   const [tasteRecentTracks, setTasteRecentTracks] = useState<Track[]>(initialSnap.tasteRecentTracks || []);
   const [likedTimestamps, setLikedTimestamps] = useState<Record<string, number>>(initialSnap.likedTimestamps || {});
@@ -260,6 +273,7 @@ export default function App() {
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<Track | null>(null);
   const [spotifyImportOpen, setSpotifyImportOpen] = useState(false);
+  const [spotifyImportInitialUrl, setSpotifyImportInitialUrl] = useState('');
   const [personaliseOpen, setPersonaliseOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
@@ -272,6 +286,9 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string>('');
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(() => new Set());
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(() => new Set());
+  // State updates are asynchronous; this ref prevents same-track operations from
+  // racing before React has rendered the downloading state.
+  const downloadLocksRef = useRef<Set<string>>(new Set());
 
   // Refs for audio control and main scroll reset
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
@@ -361,7 +378,7 @@ export default function App() {
       showToast('This provider supports online listening only in MusicKK.');
       return;
     }
-    if (downloadingIds.has(track.id)) return;
+    if (!acquireKeyedLock(downloadLocksRef.current, track.id)) return;
     setDownloadingIds((current) => new Set(current).add(track.id));
     try {
       if (downloadedIds.has(track.id)) {
@@ -382,13 +399,14 @@ export default function App() {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not update offline downloads.');
     } finally {
+      releaseKeyedLock(downloadLocksRef.current, track.id);
       setDownloadingIds((current) => {
         const next = new Set(current);
         next.delete(track.id);
         return next;
       });
     }
-  }, [downloadedIds, downloadingIds, quality, showToast]);
+  }, [downloadedIds, quality, showToast]);
 
   const handleDownloadAll = useCallback(async (tracks: Track[]) => {
     const downloadableTracks = tracks.filter(
@@ -400,12 +418,17 @@ export default function App() {
     }
 
     const removeAll = isCollectionFullyDownloaded(downloadableTracks, downloadedIds);
+    const seenTargets = new Set<string>();
     const targets = downloadableTracks.filter((track) => {
-      if (downloadingIds.has(track.id)) return false;
-      return removeAll ? downloadedIds.has(track.id) : !downloadedIds.has(track.id);
+      if (seenTargets.has(track.id) || downloadLocksRef.current.has(track.id)) return false;
+      if (removeAll ? !downloadedIds.has(track.id) : downloadedIds.has(track.id)) return false;
+      seenTargets.add(track.id);
+      return true;
     });
     if (!targets.length) return;
 
+    // Acquire every lock synchronously before starting either worker.
+    targets.forEach((track) => acquireKeyedLock(downloadLocksRef.current, track.id));
     setDownloadingIds((current) => {
       const next = new Set(current);
       targets.forEach((t) => next.add(t.id));
@@ -437,6 +460,7 @@ export default function App() {
         } catch {
           failed += 1;
         } finally {
+          downloadLocksRef.current.delete(track.id);
           setDownloadingIds((current) => {
             const next = new Set(current);
             next.delete(track.id);
@@ -464,7 +488,7 @@ export default function App() {
     } else {
       showToast('Could not download these songs for offline listening.');
     }
-  }, [downloadedIds, downloadingIds, quality, showToast]);
+  }, [downloadedIds, quality, showToast]);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -477,19 +501,24 @@ export default function App() {
     let active = true;
     fetchBackendUserState().then((state) => {
       if (!active || !state) return;
-      if (state.displayName) setDisplayName(state.displayName);
-      if (state.region) setRegion(state.region);
-      if (state.preferredLanguages?.length) setPreferredLanguages(state.preferredLanguages);
-      if (Array.isArray(state.favoriteArtists)) setFavoriteArtists(state.favoriteArtists);
-      if (Array.isArray(state.preferredMoods)) setPreferredMoods(state.preferredMoods);
-      if (typeof state.prioritizeLyrics === 'boolean') setPrioritizeLyrics(state.prioritizeLyrics);
+      // The legacy backend has no taste-reset tombstone. Once the listener resets
+      // their profile, never let this older startup payload resurrect stale taste.
+      if (!tasteResetActiveRef.current) {
+        if (state.displayName) setDisplayName(state.displayName);
+        if (state.region) setRegion(state.region);
+        if (state.preferredLanguages?.length) setPreferredLanguages(state.preferredLanguages);
+        if (Array.isArray(state.favoriteArtists)) setFavoriteArtists(state.favoriteArtists);
+        if (Array.isArray(state.preferredMoods)) setPreferredMoods(state.preferredMoods);
+        if (typeof state.prioritizeLyrics === 'boolean') setPrioritizeLyrics(state.prioritizeLyrics);
+        if (state.artistAffinity) setArtistAffinity(state.artistAffinity);
+        if (state.languageAffinity) setLanguageAffinity(state.languageAffinity);
+        if (state.genreAffinity) setGenreAffinity(state.genreAffinity);
+        if (state.playCounts) setPlayCounts(state.playCounts);
+      }
+      // Library data is separate from taste and remains recoverable after reset.
       if (state.likedMap && Object.keys(state.likedMap).length > 0) setLikedMap(state.likedMap);
       if (state.playlists?.length) setUserPlaylists(state.playlists);
       if (state.recentlyPlayed?.length) setRecentlyPlayed(state.recentlyPlayed);
-      if (state.artistAffinity) setArtistAffinity(state.artistAffinity);
-      if (state.languageAffinity) setLanguageAffinity(state.languageAffinity);
-      if (state.genreAffinity) setGenreAffinity(state.genreAffinity);
-      if (state.playCounts) setPlayCounts(state.playCounts);
     });
     return () => {
       active = false;
@@ -585,6 +614,7 @@ export default function App() {
     setPlayCounts(snap.playCounts || {});
     setListeningFeedback(snap.listeningFeedback || {});
     setPlayedTracks(snap.playedTracks || {});
+    tasteResetActiveRef.current = Boolean(snap.tasteResetActive);
     setTasteResetActive(Boolean(snap.tasteResetActive));
     setTasteLikedMap(snap.tasteLikedMap || {});
     setTasteRecentTracks(snap.tasteRecentTracks || []);
@@ -1289,7 +1319,9 @@ export default function App() {
         if (genre) setGenreAffinity((prev) => ({ ...prev, [genre]: (prev[genre] || 0) + 1 }));
       }
       sendUserEvent({ type: 'play', track }).then((nextState) => {
-        if (nextState) {
+        // Legacy backend taste has no reset tombstone. Ignore responses that
+        // arrive after a local reset, including requests started before reset.
+        if (nextState && !tasteResetActiveRef.current) {
           setArtistAffinity(nextState.artistAffinity);
           setLanguageAffinity(nextState.languageAffinity);
           setGenreAffinity(nextState.genreAffinity);
@@ -1967,7 +1999,8 @@ export default function App() {
         });
       }
       sendUserEvent({ type: added ? 'like' : 'unlike', track }).then((st) => {
-        if (st) {
+        // A late legacy response must not repopulate a reset taste profile.
+        if (st && !tasteResetActiveRef.current) {
           setArtistAffinity(st.artistAffinity);
           setLanguageAffinity(st.languageAffinity);
         }
@@ -2122,7 +2155,9 @@ export default function App() {
     setLanguageAffinity({});
     setGenreAffinity({});
     setPlayCounts({});
+    setListeningFeedback({});
     setPrioritizeLyrics(true);
+    tasteResetActiveRef.current = true;
     setTasteResetActive(true);
     setTasteLikedMap({});
     setTasteRecentTracks([]);
@@ -2264,15 +2299,24 @@ export default function App() {
     [navigateTo, showToast]
   );
 
-  // Zero-API Spotify link streaming handler
+  // Resolve Spotify playlist metadata through the existing API endpoint. Backend stays unchanged.
   const handleImportSpotifyUrl = useCallback(
-    async (rawUrl: string): Promise<{ ok: boolean; error?: string }> => {
-      const res = await resolveSpotifyUrl(rawUrl);
+    async (
+      rawUrl: string,
+      onProgress?: (progress: { stage: string; completed: number; total: number }) => void,
+      signal?: AbortSignal
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (signal?.aborted) return { ok: false, error: 'Import cancelled.' };
+      onProgress?.({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
+      const res = await resolveSpotifyUrl(rawUrl, signal);
+      if (signal?.aborted) return { ok: false, error: 'Import cancelled.' };
       if (!res.ok || res.kind !== 'playlist' || !res.tracks?.length) {
         return { ok: false, error: res.error || 'This link did not return an importable Spotify playlist.' };
       }
       const importedTracks: Track[] = [];
+      onProgress?.({ stage: 'Matching received tracks', completed: 0, total: res.tracks.length });
       for (let offset = 0; offset < res.tracks.length; offset += 4) {
+        if (signal?.aborted) return { ok: false, error: 'Import cancelled. No partial playlist was saved.' };
         const batch = res.tracks.slice(offset, offset + 4);
         const matchedBatch = await Promise.all(batch.map(async (spotifyTrack, batchIndex) => {
           try {
@@ -2308,8 +2352,16 @@ export default function App() {
             previewUrl: undefined,
           };
         }));
+        if (signal?.aborted) return { ok: false, error: 'Import cancelled. No partial playlist was saved.' };
         importedTracks.push(...matchedBatch);
+        onProgress?.({
+          stage: 'Matching received tracks',
+          completed: importedTracks.length,
+          total: res.tracks.length,
+        });
       }
+      if (signal?.aborted) return { ok: false, error: 'Import cancelled. No partial playlist was saved.' };
+      onProgress?.({ stage: 'Saving playlist to your library', completed: res.tracks.length, total: res.tracks.length });
       const playlistId = `spotify-import-${res.id || Date.now()}`;
       const importedPlaylist: CuratedPlaylist = {
         id: playlistId,
@@ -2325,23 +2377,20 @@ export default function App() {
         importedAt: new Date().toISOString(),
         sourcePageUrl: res.id ? `https://open.spotify.com/playlist/${res.id}` : undefined,
       };
-      setUserPlaylists((previous) => {
-        const alreadyImported = previous.some((playlist) => playlist.id === playlistId);
-        const next = alreadyImported
-          ? previous.map((playlist) => playlist.id === playlistId ? importedPlaylist : playlist)
-          : [importedPlaylist, ...previous];
-        syncBackendPlaylists(next);
-        showToast(alreadyImported
-          ? `Updated “${importedPlaylist.name}” · ${importedTracks.length} source entries`
-          : `Added “${importedPlaylist.name}” to your Library`);
-        return next;
-      });
+      const alreadyImported = userPlaylists.some((playlist) => playlist.id === playlistId);
+      const nextPlaylists = alreadyImported
+        ? userPlaylists.map((playlist) => playlist.id === playlistId ? importedPlaylist : playlist)
+        : [importedPlaylist, ...userPlaylists];
+      setUserPlaylists(nextPlaylists);
+      syncBackendPlaylists(nextPlaylists);
       const matchedCount = importedTracks.filter((track) => !track.metadataOnly).length;
       const unmatchedCount = importedTracks.length - matchedCount;
-      showToast(`Imported “${importedPlaylist.name}” · ${matchedCount} matched · ${unmatchedCount} kept as metadata`);
+      showToast(alreadyImported
+        ? `Updated “${importedPlaylist.name}” · ${matchedCount} matched · ${unmatchedCount} unmatched`
+        : `Imported “${importedPlaylist.name}” · ${matchedCount} matched · ${unmatchedCount} kept as metadata`);
       return { ok: true };
     },
-    [region, showToast]
+    [region, showToast, userPlaylists]
   );
 
   // Video search uses request sequencing so slower older searches cannot overwrite newer results.
@@ -2387,8 +2436,132 @@ export default function App() {
   );
   const openPersonalise = useCallback(() => setPersonaliseOpen(true), []);
 
+  // Handle Android media-search intents sent by Gemini / Google Assistant.
+  const handleAssistantMediaSearch = useCallback(async (request: AssistantMediaSearchRequest) => {
+    const focus = (request.focus || '').toLocaleLowerCase();
+    const playlistName = request.playlist || (focus.includes('playlist') ? request.query : '');
+    if (playlistName) {
+      const target = playlistName.trim().toLocaleLowerCase();
+      const playlist = userPlaylists.find((item) => {
+        const name = item.name.trim().toLocaleLowerCase();
+        return name === target || name.includes(target) || target.includes(name);
+      });
+      if (playlist) {
+        const playableTracks = playlist.tracks.filter((track) => !track.metadataOnly && track.sourceAvailability !== 'metadata');
+        if (playableTracks.length) {
+          navigateTo('home', null);
+          playTrackList(playableTracks, 0);
+          showToast(`Playing playlist: ${playlist.name}`);
+        } else {
+          navigateTo('library', null);
+          showToast('That playlist has no playable tracks yet.');
+        }
+        return;
+      }
+      if (focus.includes('playlist')) {
+        navigateTo('library', null);
+        showToast(`Couldn't find “${playlistName}” in your MusicKK library.`);
+        return;
+      }
+    }
+
+    const query = [request.title, request.artist, request.album].filter(Boolean).join(' ').trim() || request.query.trim();
+    if (!query) {
+      if (queue.length) {
+        navigateTo('home', null);
+        playTrackList(queue, Math.min(currentIndex, queue.length - 1));
+      } else if (recentlyPlayed.length) {
+        navigateTo('home', null);
+        playTrackList(recentlyPlayed, 0);
+      } else if (userPlaylists.length && userPlaylists[0].tracks.length) {
+        navigateTo('home', null);
+        playTrackList(userPlaylists[0].tracks, 0);
+      } else {
+        navigateTo('discover', null);
+        showToast('Choose a track or playlist first, then ask Gemini to play MusicKK.');
+      }
+      return;
+    }
+
+    try {
+      const result = await searchSongs(query, { region, prioritizeLyrics, languageFilter: 'All' });
+      const playableTracks = result.tracks.filter((track) => !track.metadataOnly && track.sourceAvailability !== 'metadata');
+      if (!playableTracks.length) {
+        setSearchQuery(query);
+        navigateTo('search', null);
+        showToast(`No playable match found for “${query}”.`);
+        return;
+      }
+      navigateTo('home', null);
+      playTrackList(playableTracks, 0);
+      showToast(`Playing ${playableTracks[0].name}`);
+    } catch {
+      setSearchQuery(query);
+      navigateTo('search', null);
+      showToast('MusicKK could not complete the voice search. Try again.');
+    }
+  }, [region, prioritizeLyrics, userPlaylists, queue, currentIndex, recentlyPlayed, playTrackList, navigateTo, showToast]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+    let listener: { remove: () => Promise<void> } | undefined;
+    const applyRequest = (request: AssistantMediaSearchRequest) => {
+      if (!active) return;
+      if (request.query || request.title || request.artist || request.album || request.playlist) {
+        void handleAssistantMediaSearch(request);
+      }
+    };
+    void MusicKKPlayback.addListener('mediaPlayFromSearch', applyRequest).then(async (handle) => {
+      listener = handle;
+      if (!active) {
+        await handle.remove();
+        return;
+      }
+      const pending = await MusicKKPlayback.getPendingMediaSearch();
+      if (active && pending) applyRequest(pending);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (listener) void listener.remove();
+    };
+  }, [handleAssistantMediaSearch]);
+
+  // Receive Spotify playlist links shared directly from the Spotify Android app.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const applySharedText = (text: string) => {
+      const playlistUrl = extractSpotifyPlaylistShare(text);
+      if (!playlistUrl) {
+        showToast('Shared content is not a Spotify playlist link');
+        return;
+      }
+      setSpotifyImportInitialUrl(playlistUrl);
+      setSpotifyImportOpen(true);
+    };
+    let listener: { remove: () => Promise<void> } | undefined;
+    let active = true;
+    // Subscribe before draining the pending intent so a new share arriving
+    // during startup cannot fall into the gap between the read and listener.
+    void MusicKKPlayback.addListener('sharedText', ({ text }) => {
+      if (active && text) applySharedText(text);
+    }).then(async (handle) => {
+      listener = handle;
+      if (!active) {
+        await handle.remove();
+        return;
+      }
+      const pending = await MusicKKPlayback.getSharedText();
+      if (active && pending.text) applySharedText(pending.text);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (listener) void listener.remove();
+    };
+  }, []);
+
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-black text-white">
+    <div className="musick-app-shell flex h-dvh flex-col overflow-hidden bg-black text-white">
       <audio ref={audioRef} preload="metadata" className="hidden" />
       <audio ref={audioRef2} preload="metadata" className="hidden" />
       <div
@@ -2838,25 +3011,25 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="grid grid-cols-4 border-t border-white/[0.08] bg-black py-1.5 lg:hidden"
+        className="musick-mobile-nav grid grid-cols-4 border-t border-white/[0.08] bg-black py-1.5 lg:hidden"
       >
         <button
           type="button"
           onClick={() => navigateTo('home', null)}
-          className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
+          className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
             activeView === 'home' ? 'text-white' : 'text-zinc-400'
           }`}
         >
           <Home className="h-5 w-5" />
           <span>Home</span>
         </button>
-        <button type="button" onClick={() => navigateTo('discover', null)} className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${activeView === 'discover' ? 'text-white' : 'text-zinc-400'}`}>
+        <button type="button" onClick={() => navigateTo('discover', null)} className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${activeView === 'discover' ? 'text-white' : 'text-zinc-400'}`}>
           <Compass className="h-5 w-5" /><span>Discover</span>
         </button>
         <button
           type="button"
           onClick={() => navigateTo('search', null)}
-          className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
+          className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
             activeView === 'search' ? 'text-white' : 'text-zinc-400'
           }`}
         >
@@ -2866,7 +3039,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => navigateTo('library', null)}
-          className={`flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
+          className={`musick-touch-target flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${
             activeView === 'library' ? 'text-white' : 'text-zinc-400'
           }`}
         >
@@ -2894,7 +3067,8 @@ export default function App() {
 
       <SpotifyImportModal
         open={spotifyImportOpen}
-        onClose={() => setSpotifyImportOpen(false)}
+        initialUrl={spotifyImportInitialUrl}
+        onClose={() => { setSpotifyImportOpen(false); setSpotifyImportInitialUrl(''); }}
         onImportSpotifyUrl={handleImportSpotifyUrl}
       />
 

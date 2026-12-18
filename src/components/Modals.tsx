@@ -258,7 +258,8 @@ interface SpotifyImportModalProps {
   onClose: () => void;
   onImportSpotifyUrl: (
     url: string,
-    onProgress?: (progress: { stage: string; completed: number; total: number }) => void
+    onProgress?: (progress: { stage: string; completed: number; total: number }) => void,
+    signal?: AbortSignal
   ) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -268,6 +269,7 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
   const [resolving, setResolving] = useState(false);
   const [progress, setProgress] = useState({ stage: 'Connecting to Spotify', completed: 0, total: 0 });
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const importControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (open && initialUrl) {
@@ -301,20 +303,25 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
       setError('Please enter a Spotify playlist link, not a track, album or search term.');
       return;
     }
+    const controller = new AbortController();
+    importControllerRef.current = controller;
     setResolving(true);
     setError('');
     setProgress({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
     try {
-      const result = await onImportSpotifyUrl(canonicalPlaylistUrl, setProgress);
+      const result = await onImportSpotifyUrl(canonicalPlaylistUrl, setProgress, controller.signal);
       if (result.ok) {
         setInput('');
         onClose();
       } else {
         setError(result.error || 'Could not import this Spotify playlist.');
       }
-    } catch {
-      setError('Playlist import failed. Check your connection and try again.');
+    } catch (error) {
+      setError(controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
+        ? 'Import cancelled. No partial playlist was saved.'
+        : 'Playlist import failed. Check your connection and try again.');
     } finally {
+      if (importControllerRef.current === controller) importControllerRef.current = null;
       setResolving(false);
     }
   };
@@ -324,7 +331,7 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
       <div className="musick-modal-panel w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-white">Import Spotify Playlist</h2>
-          <button type="button" onClick={onClose} aria-label="Close modal" disabled={resolving} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
+          <button type="button" onClick={() => { importControllerRef.current?.abort(); if (!resolving) onClose(); }} aria-label="Close modal" disabled={false} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -375,7 +382,7 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
         )}
         {error && <p role="alert" className="mt-2 text-xs font-medium text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={resolving} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036] disabled:opacity-50">Cancel</button>
+          <button type="button" onClick={() => { if (resolving) importControllerRef.current?.abort(); else onClose(); }} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036]">{resolving ? 'Stop import' : 'Cancel'}</button>
           <button type="button" disabled={resolving || !input.trim()} onClick={() => void handleSubmit()} className="inline-flex items-center gap-1.5 rounded-full bg-[#1DB954] px-4 py-2 text-xs font-extrabold text-black disabled:opacity-60">
             {resolving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {resolving ? 'Importing playlist…' : 'Import Playlist'}

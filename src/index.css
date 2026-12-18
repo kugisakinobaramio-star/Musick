@@ -340,3 +340,175 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
     touch-action: manipulation;
   }
 }
+
+
+/* Device-adaptive layout: compact phones, tablets, landscape and keyboard resize. */
+.musick-app-shell {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.musick-app-shell > .harmonia-header {
+  min-height: 3.5rem;
+}
+
+.harmonia-main-panel,
+.harmonia-main-panel > div {
+  min-width: 0;
+  min-height: 0;
+}
+
+.harmonia-main-panel > div:first-child {
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.musick-modal-backdrop {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.musick-modal-backdrop > div {
+  min-height: 0;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.musick-expanded-player {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overscroll-behavior-y: contain;
+}
+
+@media (max-width: 767px) {
+  .musick-app-shell > .flex.min-h-0.flex-1 {
+    gap: 0;
+    padding-inline: 0;
+  }
+
+  .harmonia-main-panel {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+
+  .harmonia-main-panel > div:first-child {
+    padding-inline: 1rem;
+    scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .harmonia-header {
+    gap: 0.35rem;
+    padding-inline: 0.5rem;
+  }
+
+  .harmonia-header > div:first-child {
+    min-width: 0;
+    gap: 0.4rem;
+  }
+
+  .harmonia-header > div:last-child {
+    gap: 0.25rem;
+  }
+
+  .musick-mobile-nav {
+    min-height: calc(4rem + env(safe-area-inset-bottom, 0px));
+    padding-top: 0.25rem;
+    padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .musick-mobile-nav button {
+    min-width: 0;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .harmonia-player-shell > div:first-child {
+    margin-inline: 0.5rem;
+  }
+
+  .musick-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .musick-modal-backdrop > div {
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 0.25rem);
+    border-radius: 1.15rem 1.15rem 0 0;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .musick-expanded-player {
+    overflow-y: auto;
+  }
+
+  .musick-expanded-player .musick-expanded-artwork {
+    max-height: 30dvh;
+  }
+}
+
+/* Use the phone interaction model on narrow tablets; avoid a squeezed desktop player. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .harmonia-main-panel > div:first-child {
+    padding-inline: 1.25rem;
+  }
+
+  .musick-mobile-nav {
+    min-height: 3.75rem;
+  }
+}
+
+/* Short landscape screens and keyboards: preserve controls without crushing content. */
+@media (max-width: 767px) and (max-height: 680px) {
+  .harmonia-header {
+    min-height: 3rem;
+    height: 3rem;
+  }
+
+  .harmonia-player-shell .mx-2.mb-1 {
+    margin-bottom: 0.2rem;
+  }
+
+  .harmonia-player-shell .mx-2.mb-1 > div:first-child {
+    padding-block: 0.25rem;
+  }
+
+  .musick-mobile-nav {
+    min-height: calc(3.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .musick-expanded-player .musick-expanded-artwork {
+    max-height: 22dvh;
+  }
+
+  .musick-expanded-player .mx-auto.grid {
+    gap: 0.75rem;
+  }
+}
+
+@media (max-width: 359px) {
+  .harmonia-header > div:first-child {
+    gap: 0.25rem;
+  }
+
+  .harmonia-header > div:last-child {
+    gap: 0.125rem;
+  }
+
+  .harmonia-player-shell .mx-2.mb-1 > div:first-child {
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+
+  .harmonia-player-shell .mx-2.mb-1 .harmonia-mini-player-action {
+    width: 2.25rem;
+    min-width: 2.25rem;
+  }
+}

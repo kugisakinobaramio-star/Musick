@@ -2292,12 +2292,17 @@ export default function App() {
 
   // Resolve Spotify playlist metadata through the existing API endpoint. Backend stays unchanged.
   const handleImportSpotifyUrl = useCallback(
-    async (rawUrl: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      rawUrl: string,
+      onProgress?: (progress: { stage: string; completed: number; total: number }) => void
+    ): Promise<{ ok: boolean; error?: string }> => {
+      onProgress?.({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
       const res = await resolveSpotifyUrl(rawUrl);
       if (!res.ok || res.kind !== 'playlist' || !res.tracks?.length) {
         return { ok: false, error: res.error || 'This link did not return an importable Spotify playlist.' };
       }
       const importedTracks: Track[] = [];
+      onProgress?.({ stage: 'Matching received tracks', completed: 0, total: res.tracks.length });
       for (let offset = 0; offset < res.tracks.length; offset += 4) {
         const batch = res.tracks.slice(offset, offset + 4);
         const matchedBatch = await Promise.all(batch.map(async (spotifyTrack, batchIndex) => {
@@ -2335,7 +2340,13 @@ export default function App() {
           };
         }));
         importedTracks.push(...matchedBatch);
+        onProgress?.({
+          stage: 'Matching received tracks',
+          completed: importedTracks.length,
+          total: res.tracks.length,
+        });
       }
+      onProgress?.({ stage: 'Saving playlist to your library', completed: res.tracks.length, total: res.tracks.length });
       const playlistId = `spotify-import-${res.id || Date.now()}`;
       const importedPlaylist: CuratedPlaylist = {
         id: playlistId,

@@ -27,6 +27,8 @@ jobs:
       - run: npm run test:firestore-rules
       - run: npm test
       - run: npm run lint
+      - name: Verify mobile touch targets and keyboard-safe layout
+        run: python3 scripts/test-mobile-interactions.py
       - run: npm run build
       - run: npx wrangler deploy --dry-run
 

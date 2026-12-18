@@ -538,3 +538,84 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
     max-width: 100%;
   }
 }
+
+
+/* Final interaction pass: enlarge hit areas without enlarging icon artwork. */
+.harmonia-icon-button,
+.harmonia-mini-player-action {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.harmonia-track-row button,
+.harmonia-track-row [role='button'] {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.harmonia-chip {
+  min-height: 40px;
+  touch-action: manipulation;
+}
+
+.musick-app-shell button,
+.musick-app-shell a,
+.musick-app-shell [role='button'] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.musick-modal-panel {
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem;
+}
+
+.musick-modal-panel :is(input, select, textarea, button):focus-visible {
+  scroll-margin-block: 1rem;
+}
+
+@media (max-width: 767px) {
+  /* Keep player actions reachable on narrow devices without squeezing artwork. */
+  .harmonia-player-shell .harmonia-mini-player-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .harmonia-player-shell .mx-2.mb-1 {
+    margin-inline: 0.375rem;
+  }
+
+  /* When Android resizes the WebView for the IME, let content scroll instead
+     of clipping the active field behind the keyboard. */
+  .musick-app-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .musick-modal-backdrop {
+    max-height: 100dvh;
+    align-items: flex-end;
+  }
+
+  .musick-modal-panel {
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
+@media (max-width: 359px) {
+  .harmonia-track-row button,
+  .harmonia-track-row [role='button'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .harmonia-chip {
+    min-height: 40px;
+    padding-inline: 0.625rem;
+  }
+}

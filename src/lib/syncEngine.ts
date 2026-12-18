@@ -678,8 +678,9 @@ export function mergeMusicSnapshots(
   // over a newer stale snapshot from another device until both sides carry it.
   const tasteResetActive = localTasteReset || cloudTasteReset;
   const preferResetCloud = cloudTasteReset && (!localTasteReset || preferCloudScalar);
+  const preferProfileCloud = tasteResetActive ? preferResetCloud : preferCloudScalar;
 
-  const displayNameCandidate = preferCloudScalar
+  const displayNameCandidate = preferProfileCloud
     ? (cloudSnap.displayName && cloudSnap.displayName !== 'Listener'
         ? cloudSnap.displayName
         : local.displayName || 'Listener')
@@ -691,28 +692,28 @@ export function mergeMusicSnapshots(
     schemaVersion: SCHEMA_VERSION,
     updatedAtMs: nowMs,
     displayName: displayNameCandidate,
-    region: preferCloudScalar ? (cloudSnap.region || local.region || 'IN') : (local.region || cloudSnap.region || 'IN'),
+    region: preferProfileCloud ? (cloudSnap.region || local.region || 'IN') : (local.region || cloudSnap.region || 'IN'),
     // A deliberate taste reset is a profile tombstone: do not union old cloud
     // preferences back into the freshly-cleared profile on the next sync.
     preferredLanguages: tasteResetActive
       ? (preferResetCloud ? (cloudSnap.preferredLanguages || []) : (local.preferredLanguages || []))
       : mergeStringArraysUnique(
-          preferCloudScalar ? cloudSnap.preferredLanguages : local.preferredLanguages,
-          preferCloudScalar ? local.preferredLanguages : cloudSnap.preferredLanguages
+          preferProfileCloud ? cloudSnap.preferredLanguages : local.preferredLanguages,
+          preferProfileCloud ? local.preferredLanguages : cloudSnap.preferredLanguages
         ),
     favoriteArtists: (tasteResetActive
       ? (preferResetCloud ? (cloudSnap.favoriteArtists || []) : (local.favoriteArtists || []))
       : mergeStringArraysUnique(
-          preferCloudScalar ? cloudSnap.favoriteArtists : local.favoriteArtists,
-          preferCloudScalar ? local.favoriteArtists : cloudSnap.favoriteArtists
+          preferProfileCloud ? cloudSnap.favoriteArtists : local.favoriteArtists,
+          preferProfileCloud ? local.favoriteArtists : cloudSnap.favoriteArtists
         )).slice(0, 50),
     preferredMoods: (tasteResetActive
       ? (preferResetCloud ? (cloudSnap.preferredMoods || []) : (local.preferredMoods || []))
       : mergeStringArraysUnique(
-          preferCloudScalar ? cloudSnap.preferredMoods : local.preferredMoods,
-          preferCloudScalar ? local.preferredMoods : cloudSnap.preferredMoods
+          preferProfileCloud ? cloudSnap.preferredMoods : local.preferredMoods,
+          preferProfileCloud ? local.preferredMoods : cloudSnap.preferredMoods
         )).slice(0, 20),
-    prioritizeLyrics: preferCloudScalar
+    prioritizeLyrics: preferProfileCloud
       ? (typeof cloudSnap.prioritizeLyrics === 'boolean' ? cloudSnap.prioritizeLyrics : Boolean(local.prioritizeLyrics ?? true))
       : (typeof local.prioritizeLyrics === 'boolean' ? local.prioritizeLyrics : Boolean(cloudSnap.prioritizeLyrics ?? true)),
     likedMap,

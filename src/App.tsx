@@ -2377,23 +2377,20 @@ export default function App() {
         importedAt: new Date().toISOString(),
         sourcePageUrl: res.id ? `https://open.spotify.com/playlist/${res.id}` : undefined,
       };
-      setUserPlaylists((previous) => {
-        const alreadyImported = previous.some((playlist) => playlist.id === playlistId);
-        const next = alreadyImported
-          ? previous.map((playlist) => playlist.id === playlistId ? importedPlaylist : playlist)
-          : [importedPlaylist, ...previous];
-        syncBackendPlaylists(next);
-        showToast(alreadyImported
-          ? `Updated “${importedPlaylist.name}” · ${importedTracks.length} source entries`
-          : `Added “${importedPlaylist.name}” to your Library`);
-        return next;
-      });
+      const alreadyImported = userPlaylists.some((playlist) => playlist.id === playlistId);
+      const nextPlaylists = alreadyImported
+        ? userPlaylists.map((playlist) => playlist.id === playlistId ? importedPlaylist : playlist)
+        : [importedPlaylist, ...userPlaylists];
+      setUserPlaylists(nextPlaylists);
+      syncBackendPlaylists(nextPlaylists);
       const matchedCount = importedTracks.filter((track) => !track.metadataOnly).length;
       const unmatchedCount = importedTracks.length - matchedCount;
-      showToast(`Imported “${importedPlaylist.name}” · ${matchedCount} matched · ${unmatchedCount} kept as metadata`);
+      showToast(alreadyImported
+        ? `Updated “${importedPlaylist.name}” · ${matchedCount} matched · ${unmatchedCount} unmatched`
+        : `Imported “${importedPlaylist.name}” · ${matchedCount} matched · ${unmatchedCount} kept as metadata`);
       return { ok: true };
     },
-    [region, showToast]
+    [region, showToast, userPlaylists]
   );
 
   // Video search uses request sequencing so slower older searches cannot overwrite newer results.

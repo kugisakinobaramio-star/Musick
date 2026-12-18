@@ -224,6 +224,7 @@ export default function App() {
   // Keep post-reset signals separate so old Library history cannot silently
   // repopulate a taste profile that the listener deliberately cleared.
   const [tasteResetActive, setTasteResetActive] = useState(Boolean(initialSnap.tasteResetActive));
+  const tasteResetActiveRef = useRef(Boolean(initialSnap.tasteResetActive));
   const [tasteLikedMap, setTasteLikedMap] = useState<Record<string, Track>>(initialSnap.tasteLikedMap || {});
   const [tasteRecentTracks, setTasteRecentTracks] = useState<Track[]>(initialSnap.tasteRecentTracks || []);
   const [likedTimestamps, setLikedTimestamps] = useState<Record<string, number>>(initialSnap.likedTimestamps || {});
@@ -491,19 +492,24 @@ export default function App() {
     let active = true;
     fetchBackendUserState().then((state) => {
       if (!active || !state) return;
-      if (state.displayName) setDisplayName(state.displayName);
-      if (state.region) setRegion(state.region);
-      if (state.preferredLanguages?.length) setPreferredLanguages(state.preferredLanguages);
-      if (Array.isArray(state.favoriteArtists)) setFavoriteArtists(state.favoriteArtists);
-      if (Array.isArray(state.preferredMoods)) setPreferredMoods(state.preferredMoods);
-      if (typeof state.prioritizeLyrics === 'boolean') setPrioritizeLyrics(state.prioritizeLyrics);
+      // The legacy backend has no taste-reset tombstone. Once the listener resets
+      // their profile, never let this older startup payload resurrect stale taste.
+      if (!tasteResetActiveRef.current) {
+        if (state.displayName) setDisplayName(state.displayName);
+        if (state.region) setRegion(state.region);
+        if (state.preferredLanguages?.length) setPreferredLanguages(state.preferredLanguages);
+        if (Array.isArray(state.favoriteArtists)) setFavoriteArtists(state.favoriteArtists);
+        if (Array.isArray(state.preferredMoods)) setPreferredMoods(state.preferredMoods);
+        if (typeof state.prioritizeLyrics === 'boolean') setPrioritizeLyrics(state.prioritizeLyrics);
+        if (state.artistAffinity) setArtistAffinity(state.artistAffinity);
+        if (state.languageAffinity) setLanguageAffinity(state.languageAffinity);
+        if (state.genreAffinity) setGenreAffinity(state.genreAffinity);
+        if (state.playCounts) setPlayCounts(state.playCounts);
+      }
+      // Library data is separate from taste and remains recoverable after reset.
       if (state.likedMap && Object.keys(state.likedMap).length > 0) setLikedMap(state.likedMap);
       if (state.playlists?.length) setUserPlaylists(state.playlists);
       if (state.recentlyPlayed?.length) setRecentlyPlayed(state.recentlyPlayed);
-      if (state.artistAffinity) setArtistAffinity(state.artistAffinity);
-      if (state.languageAffinity) setLanguageAffinity(state.languageAffinity);
-      if (state.genreAffinity) setGenreAffinity(state.genreAffinity);
-      if (state.playCounts) setPlayCounts(state.playCounts);
     });
     return () => {
       active = false;
@@ -599,6 +605,7 @@ export default function App() {
     setPlayCounts(snap.playCounts || {});
     setListeningFeedback(snap.listeningFeedback || {});
     setPlayedTracks(snap.playedTracks || {});
+    tasteResetActiveRef.current = Boolean(snap.tasteResetActive);
     setTasteResetActive(Boolean(snap.tasteResetActive));
     setTasteLikedMap(snap.tasteLikedMap || {});
     setTasteRecentTracks(snap.tasteRecentTracks || []);
@@ -2138,6 +2145,7 @@ export default function App() {
     setPlayCounts({});
     setListeningFeedback({});
     setPrioritizeLyrics(true);
+    tasteResetActiveRef.current = true;
     setTasteResetActive(true);
     setTasteLikedMap({});
     setTasteRecentTracks([]);

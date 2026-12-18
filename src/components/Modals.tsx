@@ -256,13 +256,18 @@ interface SpotifyImportModalProps {
   open: boolean;
   initialUrl?: string;
   onClose: () => void;
-  onImportSpotifyUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  onImportSpotifyUrl: (
+    url: string,
+    onProgress?: (progress: { stage: string; completed: number; total: number }) => void
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [resolving, setResolving] = useState(false);
+  const [progress, setProgress] = useState({ stage: 'Connecting to Spotify', completed: 0, total: 0 });
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
     if (open && initialUrl) {
@@ -270,6 +275,18 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
       setError('');
     }
   }, [open, initialUrl]);
+
+  useEffect(() => {
+    if (!resolving) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resolving]);
 
   if (!open) return null;
 
@@ -286,8 +303,9 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
     }
     setResolving(true);
     setError('');
+    setProgress({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
     try {
-      const result = await onImportSpotifyUrl(canonicalPlaylistUrl);
+      const result = await onImportSpotifyUrl(canonicalPlaylistUrl, setProgress);
       if (result.ok) {
         setInput('');
         onClose();
@@ -325,6 +343,36 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
           className="mt-3 w-full rounded-lg border border-white/10 bg-[#242429] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
           disabled={resolving}
         />
+        {resolving && (
+          <div className="mt-4 rounded-lg border border-white/10 bg-black/25 p-3" role="status" aria-live="polite">
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="min-w-0 truncate font-semibold text-white">{progress.stage}</span>
+              <span className="shrink-0 tabular-nums text-zinc-400">
+                {progress.total > 0 ? `${progress.completed}/${progress.total}` : `${elapsedSeconds}s`}
+              </span>
+            </div>
+            {progress.total > 0 && (
+              <div
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"
+                role="progressbar"
+                aria-label="Playlist tracks matched"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.completed}
+              >
+                <div
+                  className="h-full rounded-full bg-[#1DB954] transition-[width] duration-200"
+                  style={{ width: `${Math.min(100, (progress.completed / progress.total) * 100)}%` }}
+                />
+              </div>
+            )}
+            <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+              {progress.total > 0
+                ? 'Tracks are matched in small batches. Keep MusicKK open until the import finishes.'
+                : 'Waiting for the playlist response. Large playlists can take longer; this timer shows how long the request has been running.'}
+            </p>
+          </div>
+        )}
         {error && <p role="alert" className="mt-2 text-xs font-medium text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={resolving} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036] disabled:opacity-50">Cancel</button>

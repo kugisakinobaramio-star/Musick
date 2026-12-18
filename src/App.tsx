@@ -1310,7 +1310,9 @@ export default function App() {
         if (genre) setGenreAffinity((prev) => ({ ...prev, [genre]: (prev[genre] || 0) + 1 }));
       }
       sendUserEvent({ type: 'play', track }).then((nextState) => {
-        if (nextState) {
+        // Legacy backend taste has no reset tombstone. Ignore responses that
+        // arrive after a local reset, including requests started before reset.
+        if (nextState && !tasteResetActiveRef.current) {
           setArtistAffinity(nextState.artistAffinity);
           setLanguageAffinity(nextState.languageAffinity);
           setGenreAffinity(nextState.genreAffinity);
@@ -1988,7 +1990,8 @@ export default function App() {
         });
       }
       sendUserEvent({ type: added ? 'like' : 'unlike', track }).then((st) => {
-        if (st) {
+        // A late legacy response must not repopulate a reset taste profile.
+        if (st && !tasteResetActiveRef.current) {
           setArtistAffinity(st.artistAffinity);
           setLanguageAffinity(st.languageAffinity);
         }

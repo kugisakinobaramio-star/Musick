@@ -235,6 +235,33 @@ export function useCloudSync({
     };
   }, [flushSyncQueue]);
 
+  // WebView timers can be suspended while Android is backgrounded. Flush
+  // durable queued work immediately when the app becomes visible again.
+  useEffect(() => {
+    const flushWhenVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const currentUser = auth.currentUser;
+      if (
+        !currentUser ||
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        !hasCompletedMigration(currentUser.uid) ||
+        !hasDueSyncTask(currentUser.uid) ||
+        syncingRef.current ||
+        migrationPrompt
+      ) return;
+      void flushSyncQueue(currentUser.uid, false);
+    };
+
+    window.addEventListener('focus', flushWhenVisible);
+    window.addEventListener('pageshow', flushWhenVisible);
+    document.addEventListener('visibilitychange', flushWhenVisible);
+    return () => {
+      window.removeEventListener('focus', flushWhenVisible);
+      window.removeEventListener('pageshow', flushWhenVisible);
+      document.removeEventListener('visibilitychange', flushWhenVisible);
+    };
+  }, [flushSyncQueue, migrationPrompt]);
+
   // Periodic retry loop for due sync tasks
   useEffect(() => {
     if (!user) return;

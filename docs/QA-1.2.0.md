@@ -75,3 +75,19 @@ Run this on a clean install and on an upgrade from the current stable APK. Recor
 - [ ] Test header/status bar, bottom navigation/system navigation, modal keyboard resize, search keyboard and touch targets on a narrow phone screen.
 
 A successful APK build does not satisfy these gates. Physical-device verification is required before v1.2.0 is considered release-ready.
+
+
+## Mobile interaction and touch-target pass
+
+- [ ] Track-row actions (like, download, queue, add-to-playlist, overflow) each have a tappable area of at least 44 × 44 CSS px.
+- [ ] Header icon actions have at least 44 × 44 CSS px hit areas without enlarging their icon artwork.
+- [ ] Mini-player like, download and play actions remain independently tappable at 320–360 CSS px viewport widths.
+- [ ] Filter chips are at least 40 px high and do not cause horizontal overflow.
+- [ ] Modal fields scroll into view when the Android keyboard opens; the focused field and primary action remain reachable.
+- [ ] Keyboard dismissal restores the prior scroll position and does not leave a blank viewport.
+- [ ] Test Android gesture navigation and three-button navigation; no app controls overlap the system navigation area.
+- [ ] Test landscape and short-height screens; player and navigation remain reachable.
+- [ ] Test Android display/font scaling at 100%, 125% and 150%.
+- [ ] Automated CSS guardrail: `python3 scripts/test-mobile-interactions.py`.
+
+Automated CSS guardrails validate the presence of minimum-size rules. They do not prove rendered hit areas or replace device testing with TalkBack and real taps.

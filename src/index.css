@@ -321,7 +321,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 }
 
 .musick-modal-panel button {
-  min-height: 40px;
+  min-height: 44px;
   touch-action: manipulation;
 }
 
@@ -510,5 +510,31 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   .harmonia-player-shell .mx-2.mb-1 .harmonia-mini-player-action {
     width: 2.25rem;
     min-width: 2.25rem;
+  }
+}
+
+
+/* Keyboard-first interaction without forcing the mobile IME on dialog open. */
+.musick-modal-panel button,
+.musick-modal-panel input,
+.musick-modal-panel select,
+.musick-modal-panel textarea {
+  scroll-margin-block: 0.75rem;
+}
+
+@media (max-width: 767px) {
+  .musick-modal-panel {
+    max-width: 100%;
+  }
+
+  .musick-modal-panel .grid {
+    min-width: 0;
+  }
+
+  .musick-modal-panel input,
+  .musick-modal-panel select,
+  .musick-modal-panel textarea {
+    width: 100%;
+    max-width: 100%;
   }
 }

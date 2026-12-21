@@ -370,37 +370,38 @@ export function isMatchingLyricsCandidate(
 
 export function parseLrcLyrics(lrcText: string): LyricLine[] {
   const out: LyricLine[] = [];
-  const lines = String(lrcText || '').split('\n');
+  const lines = String(lrcText || '').split(/\r?\n/);
   for (const raw of lines) {
-    const match = raw.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-    if (!match) continue;
-    const mins = Number(match[1]);
-    const secs = Number(match[2]);
-    const msPart = match[3] ? Number(match[3].padEnd(3, '0')) / 1000 : 0;
-    const text = match[4].trim();
+    // LRC commonly places several timestamps before one lyric line.
+    // Expand every timestamp so each repeated chorus line highlights at its
+    // own playback position instead of silently dropping all but the first.
+    const timestampPattern = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+    const timestamps: number[] = [];
+    let match: RegExpExecArray | null;
+    while ((match = timestampPattern.exec(raw)) !== null) {
+      const mins = Number(match[1]);
+      const secs = Number(match[2]);
+      const fraction = match[3] ? Number(match[3].padEnd(3, '0')) / 1000 : 0;
+      if (secs >= 60) continue;
+      timestamps.push(Math.round((mins * 60 + secs + fraction) * 100) / 100);
+    }
+    if (!timestamps.length) continue;
+    const text = raw.replace(timestampPattern, '').trim();
     if (!text) continue;
-    out.push({
-      time: Math.round((mins * 60 + secs + msPart) * 10) / 10,
-      text,
-    });
+    for (const time of timestamps) out.push({ time, text });
   }
   return out.sort((a, b) => a.time - b.time);
 }
 
-export function parsePlainLyricsToLines(rawLyrics: string, durationSec: number): LyricLine[] {
-  const cleaned = String(rawLyrics || '')
-    .split('\n')
+export function parsePlainLyricsToLines(rawLyrics: string, _durationSec: number): LyricLine[] {
+  // Plain lyrics have no timing metadata. Keep every timestamp at zero so
+  // consumers cannot mistake evenly spaced guesses for real karaoke timing.
+  return String(rawLyrics || '')
+    .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-    .slice(0, 120);
-
-  if (!cleaned.length) return [];
-  const effectiveDuration = durationSec > 10 ? durationSec : 180;
-  const interval = effectiveDuration / cleaned.length;
-  return cleaned.map((text, idx) => ({
-    time: Math.round(idx * interval * 10) / 10,
-    text,
-  }));
+    .slice(0, 120)
+    .map((text) => ({ time: 0, text }));
 }
 
 export function resolveActiveLyricPair(

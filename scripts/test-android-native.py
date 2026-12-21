@@ -67,3 +67,17 @@ for required in ("playNative", "pauseNative", "resumeNative", "seekNative", "get
     if required not in plugin_text:
         sys.exit(f"Native Media3 bridge is missing: {required}")
 print("MusicKK Android Media3 background playback integration verified.")
+
+app_source = Path("src/App.tsx").read_text(encoding="utf-8")
+for required in (
+    "MusicKKPlayback.playNative(",
+    "MusicKKPlayback.getNativeState()",
+    "MusicKKPlayback.pauseNative()",
+    "MusicKKPlayback.resumeNative()",
+    "MusicKKPlayback.seekNative(",
+):
+    if required not in app_source:
+        sys.exit(f"Android app is not wired to native playback: {required}")
+if "activeEngineRef.current = 'native'" not in app_source:
+    sys.exit("Android native playback engine is never selected by the app")
+print("MusicKK Android app-to-Media3 playback routing verified.")

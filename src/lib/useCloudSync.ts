@@ -170,6 +170,13 @@ export function useCloudSync({
             }
           : undefined
       );
+      // The upload belongs to uid even if the user switches accounts while
+      // it is in flight. Clear only its completed queue revision, then leave
+      // the newly active account's UI and metadata untouched.
+      if (auth.currentUser?.uid !== uid) {
+        markSyncSuccess(uid, undefined, completedTask);
+        return;
+      }
       cloudMetaRef.current = updatedMeta;
       markSyncSuccess(uid, undefined, completedTask);
       const remainingQueueCount = getSyncQueue(uid).length;

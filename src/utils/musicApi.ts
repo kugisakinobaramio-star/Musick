@@ -1297,7 +1297,11 @@ function scoreLrclibRecord(record: LrclibRecord, track: Track): number {
   const actualArtist = normalizeLyricsMatch(record.artistName || '');
   if (!expectedTitle || !actualTitle || !actualArtist) return -1;
   const titleExact = expectedTitle === actualTitle;
-  const titleContains = expectedTitle.includes(actualTitle) || actualTitle.includes(expectedTitle);
+  const shorterTitleLength = Math.min(expectedTitle.length, actualTitle.length);
+  const longerTitleLength = Math.max(expectedTitle.length, actualTitle.length);
+  const titleContains = shorterTitleLength >= 5 && longerTitleLength > 0 &&
+    (expectedTitle.includes(actualTitle) || actualTitle.includes(expectedTitle)) &&
+    shorterTitleLength / longerTitleLength >= 0.72;
   const artistMatch = expectedArtists.some((artist) => artist === actualArtist ||
     artist.includes(actualArtist) || actualArtist.includes(artist));
   if (!titleExact && !titleContains) return -1;

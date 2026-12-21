@@ -326,20 +326,20 @@ export async function fetchRegionalDiscovery(region: MusicRegion, refresh = fals
 const PLAYABLE_DISCOVERY_CACHE_TTL_MS = 15 * 60 * 1000;
 const PLAYABLE_DISCOVERY_CACHE_KEY = 'musick_playable_discovery_v1:';
 
+// A wider, deliberately mixed pool prevents the Global shelf from depending on
+// only a handful of artists or one country's catalogue.
 const GLOBAL_DISCOVERY_ARTISTS = [
-  'Arijit Singh',
-  'The Weeknd',
-  'YOASOBI',
-  'BTS',
-  'Taylor Swift',
-  'Diljit Dosanjh',
+  'The Weeknd', 'Taylor Swift', 'Bad Bunny', 'Billie Eilish',
+  'Bruno Mars', 'Dua Lipa', 'Drake', 'Sabrina Carpenter',
+  'BTS', 'BLACKPINK', 'YOASOBI', 'Ado',
+  'Arijit Singh', 'Diljit Dosanjh', 'Anuv Jain', 'Shreya Ghoshal',
 ];
 
 const REGIONAL_DISCOVERY_ARTISTS: Record<MusicRegion, string[]> = {
-  IN: ['Arijit Singh', 'Diljit Dosanjh', 'Anuv Jain', 'Shreya Ghoshal'],
-  JP: ['YOASOBI', 'Ado', 'Kenshi Yonezu', 'LiSA'],
-  US: ['The Weeknd', 'Taylor Swift', 'Billie Eilish', 'Bruno Mars'],
-  GB: ['Adele', 'Ed Sheeran', 'Dua Lipa', 'Sam Smith'],
+  IN: ['Arijit Singh', 'Diljit Dosanjh', 'Anuv Jain', 'Shreya Ghoshal', 'Pritam', 'Badshah', 'Shubh', 'Sidhu Moose Wala'],
+  JP: ['YOASOBI', 'Ado', 'Kenshi Yonezu', 'LiSA', 'Vaundy', 'Fujii Kaze', 'King Gnu', 'Official HIGE DANdism'],
+  US: ['The Weeknd', 'Taylor Swift', 'Billie Eilish', 'Bruno Mars', 'Drake', 'Sabrina Carpenter', 'Kendrick Lamar', 'SZA'],
+  GB: ['Adele', 'Ed Sheeran', 'Dua Lipa', 'Sam Smith', 'Coldplay', 'Harry Styles', 'RAYE', 'Lewis Capaldi'],
   GLOBAL: GLOBAL_DISCOVERY_ARTISTS,
 };
 
@@ -382,8 +382,24 @@ export async function fetchPlayableDiscoveries(region: MusicRegion, refresh = fa
       }
     }
 
-    const tracks = dedupeCanonicalTracks(collected)
-      .sort((a, b) => (b.playCount || 0) - (a.playCount || 0))
+    // Mix artist pools instead of allowing the highest-play-count artist to
+    // occupy most of the shelf. Keep the ranking signal within each artist.
+    const byArtist = new Map<string, Track[]>();
+    for (const track of collected) {
+      const artistKey = (track.artist || 'unknown').split(',')[0].trim().toLowerCase();
+      const bucket = byArtist.get(artistKey) || [];
+      bucket.push(track);
+      byArtist.set(artistKey, bucket);
+    }
+    const diversified: Track[] = [];
+    const artistBuckets = [...byArtist.values()]
+      .map((bucket) => bucket.sort((a, b) => (b.playCount || 0) - (a.playCount || 0)));
+    for (let round = 0; round < 12; round += 1) {
+      for (const bucket of artistBuckets) {
+        if (bucket[round]) diversified.push(bucket[round]);
+      }
+    }
+    const tracks = dedupeCanonicalTracks(diversified)
       .slice(0, 80);
     if (tracks.length) {
       try {

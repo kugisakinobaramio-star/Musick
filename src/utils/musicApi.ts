@@ -196,14 +196,7 @@ function mapSaavnSong(raw: SaavnSongRaw): Track {
       ? (Number(raw.energy) > 1 ? Math.min(1, Number(raw.energy) / 100) : Number(raw.energy))
       : undefined,
     moods: Array.isArray(raw.moods) ? raw.moods.filter((mood): mood is string => typeof mood === 'string' && mood.trim().length > 0) : undefined,
-    hasLyrics: !isUnnecessaryNoLyricsTrack({
-      id: raw.id,
-      name,
-      artist: '',
-      albumName,
-      duration: 0,
-      image: '',
-    }),
+    // The catalogue does not provide lyric availability; do not infer it.
     streamUrls,
     sourceProvider: 'JioSaavn',
     sourceAvailability: Object.values(streamUrls).some(Boolean) ? 'full' : 'lookup',

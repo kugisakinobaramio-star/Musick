@@ -437,7 +437,7 @@ export async function searchSongs(
     // Query variants run together so a provider that ranks title-first and
     // artist-first searches differently does not force a long serial retry chain.
     const providerQueries = safePage === 0
-      ? [...new Set([trimmed, ...getSearchFallbackQueries(trimmed).slice(0, 3)])]
+      ? [...new Set([trimmed, ...getSearchFallbackQueries(trimmed).slice(0, 5)])]
       : [trimmed];
 
     const settled = await Promise.allSettled(

@@ -152,3 +152,258 @@ public final class MusicKKPlaybackPlugin extends Plugin {
     }
 }
 '''.replace("PACKAGE", package), encoding="utf-8")
+
+ 
+# Install a real Android-owned Media3 player. The service, not the WebView,
+# owns the decoder, audio focus, media session and playback notification.
+for permission in (
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+    "android.permission.WAKE_LOCK",
+):
+    if not any(node.tag == "uses-permission" and node.get(ANDROID + "name") == permission for node in root.findall("uses-permission")):
+        ET.SubElement(root, "uses-permission", {ANDROID + "name": permission})
+
+service_name = package + ".MusicKKPlaybackService"
+service = next((node for node in app.findall("service") if node.get(ANDROID + "name") in (".MusicKKPlaybackService", service_name)), None)
+if service is None:
+    service = ET.SubElement(app, "service")
+service.set(ANDROID + "name", ".MusicKKPlaybackService")
+service.set(ANDROID + "exported", "true")
+service.set(ANDROID + "foregroundServiceType", "mediaPlayback")
+if not any("androidx.media3.session.MediaSessionService" in [a.get(ANDROID + "name") for a in f.findall("action")] for f in service.findall("intent-filter")):
+    intent_filter = ET.SubElement(service, "intent-filter")
+    ET.SubElement(intent_filter, "action", {ANDROID + "name": "androidx.media3.session.MediaSessionService"})
+tree.write(MANIFEST, encoding="utf-8", xml_declaration=True)
+
+# Media3 stable release verified against AndroidX release notes.
+gradle = ROOT / "app/build.gradle"
+if not gradle.is_file():
+    sys.exit("Expected generated Groovy app/build.gradle for Media3 dependencies.")
+gradle_text = gradle.read_text(encoding="utf-8")
+if "androidx.media3:media3-exoplayer" not in gradle_text:
+    gradle_text = re.sub(
+        r"dependencies\s*\{",
+        'dependencies {\n    implementation "androidx.media3:media3-exoplayer:1.11.1"\n    implementation "androidx.media3:media3-session:1.11.1"',
+        gradle_text,
+        count=1,
+    )
+    gradle.write_text(gradle_text, encoding="utf-8")
+
+service_source = r'''package PACKAGE;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.IBinder;
+import androidx.annotation.Nullable;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.MediaSession;
+import androidx.media3.session.MediaSessionService;
+import com.getcapacitor.JSObject;
+
+public final class MusicKKPlaybackService extends MediaSessionService {
+    public static final String ACTION_PLAY = "PACKAGE.action.PLAY";
+    public static final String ACTION_PAUSE = "PACKAGE.action.PAUSE";
+    public static final String ACTION_RESUME = "PACKAGE.action.RESUME";
+    public static final String ACTION_SEEK = "PACKAGE.action.SEEK";
+    public static final String ACTION_VOLUME = "PACKAGE.action.VOLUME";
+    public static final String ACTION_STOP = "PACKAGE.action.STOP";
+    private static volatile MusicKKPlaybackService instance;
+    private ExoPlayer player;
+    private MediaSession mediaSession;
+    private volatile String lastError = "";
+    private volatile boolean ended = false;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        instance = this;
+        player = new ExoPlayer.Builder(this).build();
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build();
+        player.setAudioAttributes(audioAttributes, true);
+        player.setHandleAudioBecomingNoisy(true);
+        player.addListener(new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int state) {
+                ended = state == Player.STATE_ENDED;
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                lastError = error.getErrorCodeName();
+            }
+        });
+        mediaSession = new MediaSession.Builder(this, player).build();
+    }
+
+    @Nullable @Override public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {
+        return mediaSession;
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getAction();
+            if (ACTION_PLAY.equals(action)) {
+                String url = intent.getStringExtra("url");
+                if (url != null && (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("content://"))) {
+                    String title = intent.getStringExtra("title");
+                    String artist = intent.getStringExtra("artist");
+                    String album = intent.getStringExtra("album");
+                    String artwork = intent.getStringExtra("artwork");
+                    MediaMetadata.Builder metadata = new MediaMetadata.Builder()
+                        .setTitle(title == null ? "MusicKK" : title)
+                        .setArtist(artist == null ? "" : artist)
+                        .setAlbumTitle(album == null ? "" : album);
+                    if (artwork != null && (artwork.startsWith("https://") || artwork.startsWith("http://"))) {
+                        metadata.setArtworkUri(Uri.parse(artwork));
+                    }
+                    MediaItem item = new MediaItem.Builder()
+                        .setUri(Uri.parse(url))
+                        .setMediaMetadata(metadata.build())
+                        .build();
+                    player.setMediaItem(item);
+                    player.prepare();
+                    long position = Math.max(0L, intent.getLongExtra("positionMs", 0L));
+                    if (position > 0) player.seekTo(position);
+                    ended = false;
+                    lastError = "";
+                    player.play();
+                }
+            } else if (ACTION_PAUSE.equals(action)) {
+                player.pause();
+            } else if (ACTION_RESUME.equals(action)) {
+                player.play();
+            } else if (ACTION_SEEK.equals(action)) {
+                player.seekTo(Math.max(0L, intent.getLongExtra("positionMs", 0L)));
+            } else if (ACTION_VOLUME.equals(action)) {
+                float volume = Math.max(0f, Math.min(1f, intent.getFloatExtra("volume", 1f)));
+                player.setVolume(volume);
+            } else if (ACTION_STOP.equals(action)) {
+                player.stop();
+                stopSelf();
+            }
+        }
+        return super.onStartCommand(intent, flags, startId);
+    }
+
+    public JSObject snapshot() {
+        JSObject state = new JSObject();
+        state.put("isPlaying", player != null && player.isPlaying());
+        state.put("position", player == null ? 0 : Math.max(0L, player.getCurrentPosition()) / 1000.0);
+        long duration = player == null ? C.TIME_UNSET : player.getDuration();
+        state.put("duration", duration == C.TIME_UNSET || duration < 0 ? 0 : duration / 1000.0);
+        state.put("ended", ended);
+        state.put("error", lastError);
+        lastError = "";
+        ended = false;
+        return state;
+    }
+
+    public static MusicKKPlaybackService getInstance() { return instance; }
+
+    @Override public void onDestroy() {
+        if (mediaSession != null) {
+            mediaSession.release();
+            mediaSession = null;
+        }
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+}
+'''.replace("PACKAGE", package);
+(pkg_dir / "MusicKKPlaybackService.java").write_text(service_source, encoding="utf-8")
+
+plugin_file = pkg_dir / "MusicKKPlaybackPlugin.java"
+plugin_source = plugin_file.read_text(encoding="utf-8")
+plugin_source = plugin_source.replace(
+    "import android.net.Uri;",
+    "import android.net.Uri;\nimport android.content.Context;\nimport android.os.Bundle;\nimport android.os.Handler;\nimport android.os.Looper;"
+)
+plugin_methods = r'''
+    private void sendServiceCommand(String action, Bundle extras, boolean foreground) {
+        Intent intent = new Intent(getContext(), MusicKKPlaybackService.class);
+        intent.setAction(action);
+        if (extras != null) intent.putExtras(extras);
+        if (foreground && android.os.Build.VERSION.SDK_INT >= 26) {
+            getContext().startForegroundService(intent);
+        } else {
+            getContext().startService(intent);
+        }
+    }
+
+    @PluginMethod public void playNative(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("content://"))) {
+            call.reject("A valid playable media URL is required.");
+            return;
+        }
+        Bundle extras = new Bundle();
+        extras.putString("url", url);
+        extras.putString("title", call.getString("title", "MusicKK"));
+        extras.putString("artist", call.getString("artist", ""));
+        extras.putString("album", call.getString("album", ""));
+        extras.putString("artwork", call.getString("artwork", ""));
+        extras.putLong("positionMs", Math.max(0L, Math.round(call.getDouble("position", 0.0) * 1000.0)));
+        try {
+            sendServiceCommand(MusicKKPlaybackService.ACTION_PLAY, extras, true);
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not start Android background playback.", error);
+        }
+    }
+
+    @PluginMethod public void pauseNative(PluginCall call) {
+        sendServiceCommand(MusicKKPlaybackService.ACTION_PAUSE, null, false);
+        call.resolve();
+    }
+
+    @PluginMethod public void resumeNative(PluginCall call) {
+        sendServiceCommand(MusicKKPlaybackService.ACTION_RESUME, null, false);
+        call.resolve();
+    }
+
+    @PluginMethod public void seekNative(PluginCall call) {
+        Bundle extras = new Bundle();
+        extras.putLong("positionMs", Math.max(0L, Math.round(call.getDouble("position", 0.0) * 1000.0)));
+        sendServiceCommand(MusicKKPlaybackService.ACTION_SEEK, extras, false);
+        call.resolve();
+    }
+
+    @PluginMethod public void setNativeVolume(PluginCall call) {
+        Bundle extras = new Bundle();
+        extras.putFloat("volume", Math.max(0f, Math.min(1f, (float) call.getDouble("volume", 1.0))));
+        sendServiceCommand(MusicKKPlaybackService.ACTION_VOLUME, extras, false);
+        call.resolve();
+    }
+
+    @PluginMethod public void getNativeState(PluginCall call) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            MusicKKPlaybackService service = MusicKKPlaybackService.getInstance();
+            if (service == null) {
+                JSObject empty = new JSObject();
+                empty.put("isPlaying", false);
+                empty.put("position", 0);
+                empty.put("duration", 0);
+                empty.put("ended", false);
+                empty.put("error", "");
+                call.resolve(empty);
+            } else {
+                call.resolve(service.snapshot());
+            }
+        });
+    }
+'''
+if "playNative(PluginCall call)" not in plugin_source:
+    plugin_source = plugin_source.rsplit("}", 1)[0] + plugin_methods + "\n}\n"
+plugin_file.write_text(plugin_source, encoding="utf-8")
+

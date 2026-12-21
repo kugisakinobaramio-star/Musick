@@ -78,8 +78,7 @@ export function LyricsView({
             {lyrics.map((line, idx) => {
               const isActive = idx === activeIndex;
               const isPast = idx < activeIndex;
-              return (
-                {lyricsSynced ? (
+              return lyricsSynced ? (
                   <button
                     key={`${idx}-${line.time}`}
                     ref={isActive ? activeLineRef : null}
@@ -104,8 +103,7 @@ export function LyricsView({
                   <p key={idx} className="px-4 py-2 text-left text-lg font-semibold leading-relaxed text-zinc-300 sm:text-xl">
                     {line.text}
                   </p>
-                )}
-              );
+                );
             })}
           </div>
         )}

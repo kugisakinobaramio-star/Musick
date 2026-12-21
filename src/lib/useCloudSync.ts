@@ -172,9 +172,10 @@ export function useCloudSync({
       );
       cloudMetaRef.current = updatedMeta;
       markSyncSuccess(uid, undefined, completedTask);
-      setPendingQueueCount(getSyncQueue(uid).length);
+      const remainingQueueCount = getSyncQueue(uid).length;
+      setPendingQueueCount(remainingQueueCount);
       setLastSyncedAtMs(Date.now());
-      setSyncState('synced');
+      setSyncState(remainingQueueCount > 0 ? 'idle' : 'synced');
       setSyncError('');
       if (forceManual) {
         onToastRef.current('Library & taste synced to cloud.');

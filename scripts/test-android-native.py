@@ -60,12 +60,17 @@ if not any(node.tag == "service" and node.get(android + "name") == ".MusicKKPlay
            for node in root.findall("./application/service")):
     sys.exit("Media3 foreground media-playback service manifest entry is missing")
 permissions = [node.get(android + "name") for node in root.findall("uses-permission")]
-for required in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"):
+for required in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.POST_NOTIFICATIONS"):
     if required not in permissions:
         sys.exit(f"Required Android foreground service permission is missing: {required}")
 for required in ("playNative", "pauseNative", "resumeNative", "seekNative", "getNativeState"):
     if required not in plugin_text:
         sys.exit(f"Native Media3 bridge is missing: {required}")
+for required in ("requestPermissionForAlias", "notificationPermissionCallback", "PermissionState.GRANTED", "POST_NOTIFICATIONS"):
+    if required not in plugin_text:
+        sys.exit(f"Android notification permission flow is missing: {required}")
+if "@Permission(alias = \"notifications\"" not in plugin_text:
+    sys.exit("Capacitor notification permission alias is not declared")
 print("MusicKK Android Media3 background playback integration verified.")
 
 app_source = Path("src/App.tsx").read_text(encoding="utf-8")
@@ -80,4 +85,6 @@ for required in (
         sys.exit(f"Android app is not wired to native playback: {required}")
 if "activeEngineRef.current = 'native'" not in app_source:
     sys.exit("Android native playback engine is never selected by the app")
+if "result?.notificationsEnabled === false" not in app_source:
+    sys.exit("App does not explain when Android notification permission is disabled")
 print("MusicKK Android app-to-Media3 playback routing verified.")

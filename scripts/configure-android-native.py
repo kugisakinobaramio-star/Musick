@@ -78,15 +78,20 @@ pkg_dir = java_root.joinpath(*package.split("."))
 pkg_dir.mkdir(parents=True, exist_ok=True)
 (pkg_dir / "MusicKKPlaybackPlugin.java").write_text(r'''package PACKAGE;
 
+import android.Manifest;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "MusicKKPlayback")
+@CapacitorPlugin(\n    name = "MusicKKPlayback",\n    permissions = {\n        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })\n    }\n)
 public final class MusicKKPlaybackPlugin extends Plugin {
     private String pendingShareText = "";
     private JSObject pendingMediaSearch;
@@ -160,6 +165,7 @@ for permission in (
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "android.permission.WAKE_LOCK",
+    "android.permission.POST_NOTIFICATIONS",
 ):
     if not any(node.tag == "uses-permission" and node.get(ANDROID + "name") == permission for node in root.findall("uses-permission")):
         permission_node = ET.Element("uses-permission", {ANDROID + "name": permission})
@@ -342,7 +348,7 @@ plugin_methods = r'''
         }
     }
 
-    @PluginMethod public void playNative(PluginCall call) {
+    private void startNativePlayback(PluginCall call) {
         String url = call.getString("url", "");
         if (!(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("content://"))) {
             call.reject("A valid playable media URL is required.");
@@ -357,10 +363,29 @@ plugin_methods = r'''
         extras.putLong("positionMs", Math.max(0L, Math.round(call.getDouble("position", 0.0) * 1000.0)));
         try {
             sendServiceCommand(MusicKKPlaybackService.ACTION_PLAY, extras, true);
-            call.resolve();
+            JSObject result = new JSObject();
+            result.put("notificationsEnabled", Build.VERSION.SDK_INT < 33
+                || getPermissionState("notifications") == PermissionState.GRANTED);
+            call.resolve(result);
         } catch (Exception error) {
             call.reject("Could not start Android background playback.", error);
         }
+    }
+
+    @PluginMethod public void playNative(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33
+                && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "notificationPermissionCallback");
+            return;
+        }
+        startNativePlayback(call);
+    }
+
+    @PermissionCallback
+    private void notificationPermissionCallback(PluginCall call) {
+        // Playback must remain available if the user declines notifications.
+        // The result lets the UI explain why the system media notification is hidden.
+        startNativePlayback(call);
     }
 
     @PluginMethod public void pauseNative(PluginCall call) {

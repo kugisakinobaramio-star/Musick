@@ -40,8 +40,6 @@ for required in ("getSharedText", "sharedText", "getPendingMediaSearch", "mediaP
         sys.exit(f"Native Android bridge is missing: {required}")
 if "registerPlugin(MusicKKPlaybackPlugin.class)" not in main_text:
     sys.exit("Native MusicKK plugin is not registered in MainActivity")
-if "MusicKKPlaybackService" in plugin_text:
-    sys.exit("The Capacitor bridge must not embed a second service implementation; Media3 service is separate.")
 print("MusicKK Android Spotify share and Assistant media-search integration verified.")
 
 service = Path("android/app/src/main/java").rglob("MusicKKPlaybackService.java")

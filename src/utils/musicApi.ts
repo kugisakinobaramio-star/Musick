@@ -1232,27 +1232,28 @@ export async function searchVideos(query: string): Promise<VideoResult[]> {
 export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine[]; synced: boolean }> {
   const artists = [...new Set([
     track.artist.trim(),
-    track.artist.split(/,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bwith\\b/i)[0]?.trim() || '',
+    track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b/i)[0]?.trim() || '',
   ].filter(Boolean))];
   const stripVersionNoise = (value: string) => value
-    .replace(/\\s*[[(](?:official\\s+(?:audio|video)|lyrics?|audio|video|visuali[sz]er|remaster(?:ed)?|radio\\s+edit|\\d{4}\\s+remaster)[^])]*[)]]/gi, ' ')
-    .replace(/\\s+(?:feat(?:uring)?|ft)\\.?\\s+.+$/i, ' ')
-    .replace(/\\s+-\\s+(?:official\\s+(?:audio|video)|lyrics?|audio|video)$/i, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s*[\[(](?:official\s+(?:audio|video)|lyrics?|audio|video|visuali[sz]er|remaster(?:ed)?|radio\s+edit|\d{4}\s+remaster)[^\])]*[\])]/gi, ' ')
+    .replace(/\s+(?:feat(?:uring)?|ft)\.?\s+.+$/i, ' ')
+    .replace(/\s+-\s+(?:official\s+(?:audio|video)|lyrics?|audio|video)$/i, '')
+    .replace(/\s+/g, ' ')
     .trim();
   const titles = [...new Set([track.name.trim(), stripVersionNoise(track.name)].filter(Boolean))];
   const requests = artists.flatMap((artist) => titles.map((title) => ({ artist, title })));
   let firstPlainResult: { lines: LyricLine[]; synced: boolean } | null = null;
 
-  // Keep the existing lyrics endpoint unchanged, but retry sensible title/artist
-  // variants. Prefer genuinely timestamped results over plain text when both exist.
+  // Retry conservative title/artist variants through the existing endpoint.
+  // Prefer real timestamps; never invent timing for plain text lyrics.
   for (const candidate of requests.slice(0, 6)) {
     try {
-      const res = await fetch(apiUrl(
-        `/api/music/lyrics?artist=${encodeURIComponent(candidate.artist)}&title=${encodeURIComponent(candidate.title)}&duration=${Math.round(track.duration || 195)}`
-      ));
+      const query = '/api/music/lyrics?artist=' + encodeURIComponent(candidate.artist) +
+        '&title=' + encodeURIComponent(candidate.title) +
+        '&duration=' + Math.round(track.duration || 195);
+      const res = await fetch(apiUrl(query));
       if (!res.ok) continue;
-      const json = (await res.json()) as {
+      const json = await res.json() as {
         ok?: boolean;
         hasLyrics?: boolean;
         synced?: boolean;
@@ -1261,15 +1262,17 @@ export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine
       if (!json.ok || !json.hasLyrics || !Array.isArray(json.lines) || !json.lines.length) continue;
       const lines = json.lines
         .filter((line) => line && typeof line.text === 'string' && line.text.trim())
-        .map((line) => ({ time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0, text: line.text.trim() }))
+        .map((line) => ({
+          time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0,
+          text: line.text.trim(),
+        }))
         .sort((a, b) => a.time - b.time);
       if (!lines.length) continue;
-      const hasRealTimestamps = lines.some((line) => line.time > 0);
-      const result = { lines, synced: Boolean(json.synced && hasRealTimestamps) };
+      const result = { lines, synced: Boolean(json.synced && lines.some((line) => line.time > 0)) };
       if (result.synced) return result;
       if (!firstPlainResult) firstPlainResult = result;
     } catch {
-      // Try the next conservative title/artist variant.
+      // A failed variant must not block the remaining candidates.
     }
   }
 
@@ -1277,16 +1280,16 @@ export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine
   if (track.lyrics?.length) {
     const lines = track.lyrics
       .filter((line) => line && typeof line.text === 'string' && line.text.trim())
-      .map((line) => ({ time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0, text: line.text.trim() }))
+      .map((line) => ({
+        time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0,
+        text: line.text.trim(),
+      }))
       .sort((a, b) => a.time - b.time);
     return { lines, synced: lines.some((line) => line.time > 0) };
   }
 
-  // Never invent lyric text or fake timestamps. Instrumental and unmatched
-  // recordings remain playable with an explicit no-lyrics state.
   return { lines: [], synced: false };
 }
-
 export interface BackendUserState {
   displayName?: string;
   region: MusicRegion;

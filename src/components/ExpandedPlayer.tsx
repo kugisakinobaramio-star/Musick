@@ -348,8 +348,7 @@ export function ExpandedPlayer({
             <div ref={lyricListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-2">
               {lyrics.map((line, idx) => {
                 const isActive = idx === activeIndex;
-                return (
-                  {lyricsSynced ? (
+                return lyricsSynced ? (
                     <button
                       key={`${idx}-${line.time}`}
                       ref={isActive ? activeLyricRef : null}
@@ -365,8 +364,7 @@ export function ExpandedPlayer({
                     <p key={idx} className="px-2 py-1 text-lg font-semibold leading-snug text-zinc-300 sm:text-xl">
                       {line.text}
                     </p>
-                  )}
-                );
+                  );
               })}
             </div>
           )}

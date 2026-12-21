@@ -244,7 +244,10 @@ test('player controls, lyrics sync, quality selection, and sorting behave cleanl
   );
 
   const plain = parsePlainLyricsToLines('Line 1\nLine 2', 60);
-  assert.equal(resolveActiveLyricPair(plain, 35, 60).activeIndex, 1);
+  const plainLyricsState = resolveActiveLyricPair(plain, 35, 60);
+  assert.equal(plainLyricsState.activeIndex, -1);
+  assert.equal(plainLyricsState.current, '');
+  assert.equal(plainLyricsState.next, 'Line 1');
 
   assert.equal(extractSpotifySearchHint('https://open.spotify.com/track/abc123'), 'track hits');
 

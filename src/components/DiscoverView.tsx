@@ -61,6 +61,7 @@ export function DiscoverView({
   const [mood, setMood] = useState<DiscoverMood | 'All'>('All');
   const [rotation, setRotation] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
   const candidatePool = useMemo(() => {
     const rawPool =
       mode === 'Global Charts'
@@ -111,13 +112,16 @@ export function DiscoverView({
         <p className="mt-2 max-w-2xl text-sm text-zinc-300">A living mix shaped by what you play, save and explore, alongside worldwide discoveries.</p>
         <button type="button" disabled={refreshing} onClick={async () => {
           setRefreshing(true);
+          setRefreshError('');
           try { await onRefresh(); setRotation((value) => value + 7); }
+          catch { setRefreshError('Could not refresh discovery right now. Check your connection and try again.'); }
           finally { setRefreshing(false); }
         }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-bold text-black hover:bg-zinc-200 disabled:opacity-60">
           <Shuffle className="h-4 w-4" /> {refreshing ? 'Finding new tracks…' : 'Refresh discoveries'}
         </button>
       </div>
 
+      {refreshError && <p role="alert" className="text-xs text-rose-300">{refreshError}</p>}
       {mode === 'Global Charts' && globalTracksLoading && (
         <p role="status" className="text-xs text-zinc-400">Loading worldwide chart data…</p>
       )}
@@ -211,7 +215,10 @@ export function DiscoverView({
           })}
         </div>
       ) : (
-        <div className="rounded-lg bg-[#18181b] p-6 text-sm text-zinc-400">No fresh tracks in this filter yet. Try All or check back after discovery sources refresh.</div>
+        <div className="rounded-lg bg-[#18181b] p-6 text-sm text-zinc-400">
+          <p>{mode === 'Global Charts' ? 'Worldwide tracks are not available right now. Your personal and regional mixes remain available.' : 'No fresh tracks in this filter yet. Try another mix or refresh discovery.'}</p>
+          <button type="button" disabled={refreshing} onClick={async () => { setRefreshing(true); setRefreshError(''); try { await onRefresh(); setRotation((value) => value + 7); } catch { setRefreshError('Could not refresh discovery right now. Check your connection and try again.'); } finally { setRefreshing(false); } }} className="mt-3 rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Retry global discovery'}</button>
+        </div>
       )}
     </section>
   );

@@ -92,7 +92,9 @@ export function ExpandedPlayer({
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const safeDuration = duration > 0 ? duration : track?.duration || 200;
   const progressPct = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
-  const { activeIndex } = resolveActiveLyricPair(lyrics, currentTime, safeDuration);
+  const { activeIndex } = lyricsSynced
+    ? resolveActiveLyricPair(lyrics, currentTime, safeDuration)
+    : { activeIndex: -1 };
 
   useEffect(() => {
     if (!open || activeIndex < 0 || !activeLyricRef.current || !lyricListRef.current) return;
@@ -347,17 +349,23 @@ export function ExpandedPlayer({
               {lyrics.map((line, idx) => {
                 const isActive = idx === activeIndex;
                 return (
-                  <button
-                    key={`${idx}-${line.time}`}
-                    ref={isActive ? activeLyricRef : null}
-                    type="button"
-                    onClick={() => onSeek(line.time)}
-                    className={`block w-full rounded-md px-2 py-1 text-left text-lg font-bold leading-snug transition-colors hover:bg-white/[0.05] sm:text-xl ${
-                      isActive ? 'text-[#1DB954]' : idx < activeIndex ? 'text-zinc-500' : 'text-zinc-300'
-                    }`}
-                  >
-                    {line.text}
-                  </button>
+                  {lyricsSynced ? (
+                    <button
+                      key={`${idx}-${line.time}`}
+                      ref={isActive ? activeLyricRef : null}
+                      type="button"
+                      onClick={() => onSeek(line.time)}
+                      className={`block w-full rounded-md px-2 py-1 text-left text-lg font-bold leading-snug transition-colors hover:bg-white/[0.05] sm:text-xl ${
+                        isActive ? 'text-[#1DB954]' : idx < activeIndex ? 'text-zinc-500' : 'text-zinc-300'
+                      }`}
+                    >
+                      {line.text}
+                    </button>
+                  ) : (
+                    <p key={idx} className="px-2 py-1 text-lg font-semibold leading-snug text-zinc-300 sm:text-xl">
+                      {line.text}
+                    </p>
+                  )}
                 );
               })}
             </div>

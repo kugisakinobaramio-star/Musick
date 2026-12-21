@@ -263,6 +263,32 @@ test('Offline durable sync queue tracks retries with exponential backoff and cle
   assert.equal(getSyncQueue(uid, storage).length, 0);
 });
 
+test('sync success does not clear a newer change queued during an upload', () => {
+  const storage = new MemoryStorage();
+  const uid = 'user-sync-race';
+  const [uploadedTask] = enqueueSyncTask(uid, 'before-upload', storage, 1000);
+
+  // A user action happens while the request for uploadedTask is in flight.
+  enqueueSyncTask(uid, 'newer-like-change', storage, 2500);
+  markSyncSuccess(uid, storage, uploadedTask);
+
+  const pending = getSyncQueue(uid, storage);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].reason, 'newer-like-change');
+  assert.equal(pending[0].updatedAtMs, 2500);
+  assert.equal(hasDueSyncTask(uid, storage, 2500), true);
+});
+
+test('sync success with no starting task preserves a task created mid-flight', () => {
+  const storage = new MemoryStorage();
+  const uid = 'user-sync-empty-race';
+
+  enqueueSyncTask(uid, 'new-change', storage, 3000);
+  markSyncSuccess(uid, storage, null);
+
+  assert.equal(getSyncQueue(uid, storage).length, 1);
+});
+
 test('Account switching isolates caches so Account A private data never leaks into Account B', () => {
   const storage = new MemoryStorage();
   const privateTrackA = makeTrack('secret-a');

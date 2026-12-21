@@ -71,7 +71,7 @@ export function LyricsView({
 
         {lyrics.length === 0 ? (
           <p className="text-base text-zinc-400">
-            Lyrics unavailable for this recording. Try another vocal track in Hindi, English, or J-Pop.
+            No lyrics are available for this recording. The track will keep playing normally.
           </p>
         ) : (
           <div ref={containerRef} className="space-y-4 py-12">

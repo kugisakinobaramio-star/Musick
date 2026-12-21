@@ -653,19 +653,37 @@ export default function App() {
   const [globalTracks, setGlobalTracks] = useState<Track[]>([]);
   const [globalTracksLoaded, setGlobalTracksLoaded] = useState(false);
   const [globalTracksLoading, setGlobalTracksLoading] = useState(false);
+  const [globalDiscoveryRetry, setGlobalDiscoveryRetry] = useState(0);
   useEffect(() => {
     if (globalTracksLoaded) return;
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     setGlobalTracksLoading(true);
     fetchPlayableDiscoveries('GLOBAL').then((tracks) => {
       if (cancelled) return;
       setGlobalTracks(tracks);
-      setGlobalTracksLoaded(true);
+      // An empty response is not a successful load. Keep the shelf eligible
+      // for another attempt instead of permanently caching an empty UI state.
+      setGlobalTracksLoaded(tracks.length > 0);
+      if (!tracks.length) {
+        retryTimer = setTimeout(() => {
+          if (!cancelled) setGlobalDiscoveryRetry((value) => value + 1);
+        }, 45_000);
+      }
+    }).catch(() => {
+      if (!cancelled) {
+        retryTimer = setTimeout(() => {
+          if (!cancelled) setGlobalDiscoveryRetry((value) => value + 1);
+        }, 45_000);
+      }
     }).finally(() => {
       if (!cancelled) setGlobalTracksLoading(false);
     });
-    return () => { cancelled = true; };
-  }, [globalTracksLoaded]);
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [globalTracksLoaded, globalDiscoveryRetry]);
 
   // Fetch location-based tracks whenever region updates
   useEffect(() => {
@@ -2686,7 +2704,8 @@ export default function App() {
                     fetchPlayableDiscoveries(region, true),
                   ]);
                   setGlobalTracks(freshGlobal);
-                  setGlobalTracksLoaded(true);
+                  setGlobalTracksLoaded(freshGlobal.length > 0);
+                  if (!freshGlobal.length) setGlobalDiscoveryRetry((value) => value + 1);
                   setRegionalTracks(freshRegional);
                 }}
                 likedTracks={Object.values(recommendationLikedMap)}

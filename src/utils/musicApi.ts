@@ -1398,8 +1398,11 @@ export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine
     }
   }
 
-  if (firstPlainResult) return firstPlainResult;
+  // A synced external match is more useful than a plain-text internal match.
+  // Keep the internal result as a fallback if LRCLIB has no verified match.
   const external = await fetchLrclibLyrics(track, titles, artists);
+  if (external?.synced) return external;
+  if (firstPlainResult) return firstPlainResult;
   if (external) return external;
 
   if (track.lyrics?.length) {

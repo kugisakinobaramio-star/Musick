@@ -23,7 +23,7 @@ export function LyricsView({
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const { activeIndex } = track
+  const { activeIndex } = track && lyricsSynced
     ? resolveActiveLyricPair(lyrics, currentTime, duration)
     : { activeIndex: -1 };
 
@@ -79,30 +79,32 @@ export function LyricsView({
               const isActive = idx === activeIndex;
               const isPast = idx < activeIndex;
               return (
-                <button
-                  key={`${idx}-${line.time}`}
-                  ref={isActive ? activeLineRef : null}
-                  type="button"
-                  onClick={() => onSeekTo(line.time)}
-                  className={`group flex w-full items-baseline gap-4 rounded-xl px-4 py-3 text-left transition-all duration-300 hover:bg-white/[0.06] ${
-                    isActive
-                      ? 'scale-[1.02] bg-white/[0.08] text-white shadow-lg'
-                      : isPast
-                        ? 'text-zinc-500 hover:text-zinc-200'
-                        : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <span className="font-mono-num w-11 shrink-0 text-xs text-zinc-500 group-hover:text-zinc-300">
-                    {formatTime(line.time)}
-                  </span>
-                  <span
-                    className={`text-xl font-bold leading-relaxed sm:text-2xl transition-colors ${
-                      isActive ? 'text-[#1DB954]' : ''
+                {lyricsSynced ? (
+                  <button
+                    key={`${idx}-${line.time}`}
+                    ref={isActive ? activeLineRef : null}
+                    type="button"
+                    onClick={() => onSeekTo(line.time)}
+                    className={`group flex w-full items-baseline gap-4 rounded-xl px-4 py-3 text-left transition-all duration-300 hover:bg-white/[0.06] ${
+                      isActive
+                        ? 'scale-[1.02] bg-white/[0.08] text-white shadow-lg'
+                        : isPast
+                          ? 'text-zinc-500 hover:text-zinc-200'
+                          : 'text-zinc-400 hover:text-white'
                     }`}
                   >
+                    <span className="font-mono-num w-11 shrink-0 text-xs text-zinc-500 group-hover:text-zinc-300">
+                      {formatTime(line.time)}
+                    </span>
+                    <span className={`text-xl font-bold leading-relaxed sm:text-2xl transition-colors ${isActive ? 'text-[#1DB954]' : ''}`}>
+                      {line.text}
+                    </span>
+                  </button>
+                ) : (
+                  <p key={idx} className="px-4 py-2 text-left text-lg font-semibold leading-relaxed text-zinc-300 sm:text-xl">
                     {line.text}
-                  </span>
-                </button>
+                  </p>
+                )}
               );
             })}
           </div>

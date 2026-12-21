@@ -382,7 +382,7 @@ plugin_methods = r'''
 
     @PluginMethod public void setNativeVolume(PluginCall call) {
         Bundle extras = new Bundle();
-        extras.putFloat("volume", Math.max(0f, Math.min(1f, (float) call.getDouble("volume", 1.0))));
+        extras.putFloat("volume", Math.max(0f, Math.min(1f, call.getDouble("volume", 1.0).floatValue())));
         sendServiceCommand(MusicKKPlaybackService.ACTION_VOLUME, extras, false);
         call.resolve();
     }

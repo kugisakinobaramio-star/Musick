@@ -131,12 +131,20 @@ test('toProxiedImageUrl uses direct HTTPS for fast music CDNs and proxies unknow
   assert.equal(isSpotifyLinkOrUri('Kesariya Arijit Singh'), false);
 });
 
-test('parseLrcLyrics parses synced LRC timestamps accurately', () => {
-  const parsed = parseLrcLyrics('[00:12.50] First line\n[01:04.20] Second line\n[invalid] Skip');
-  assert.equal(parsed.length, 2);
+test('parseLrcLyrics parses fractional and repeated synced timestamps', () => {
+  const parsed = parseLrcLyrics('[00:12.50][00:15.25] Repeated line\n[01:04.20] Second line\n[invalid] Skip');
+  assert.equal(parsed.length, 3);
   assert.equal(parsed[0].time, 12.5);
-  assert.equal(parsed[0].text, 'First line');
-  assert.equal(parsed[1].time, 64.2);
+  assert.equal(parsed[0].text, 'Repeated line');
+  assert.equal(parsed[1].time, 15.25);
+  assert.equal(parsed[1].text, 'Repeated line');
+  assert.equal(parsed[2].time, 64.2);
+});
+
+test('plain lyrics never receive fabricated karaoke timestamps', () => {
+  const plain = parsePlainLyricsToLines('Line 1\nLine 2', 60);
+  assert.deepEqual(plain.map((line) => line.time), [0, 0]);
+  assert.equal(resolveActiveLyricPair(plain, 35, 60).activeIndex, -1);
 });
 
 test('instrumental detection stays separate from missing lyric metadata', () => {

@@ -1,6 +1,5 @@
 import { Compass, Home, Library, Search } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
-import { MediaSession } from '@capgo/capacitor-media-session';
 import { MusicKKPlayback, type AssistantMediaSearchRequest } from './utils/nativeAndroid';
 import { extractSpotifyPlaylistShare } from './utils/spotifyShare';
 import { apiUrl } from './utils/apiUrl';
@@ -307,7 +306,7 @@ export default function App() {
   // Retain the latest resolved object separately: queue state/effects can briefly
   // expose the pre-resolution track while the YouTube iframe reports an error.
   const resolvedPlaybackTrackRef = useRef<Track | null>(null);
-  const activeEngineRef = useRef<'audio' | 'yt'>('audio');
+  const activeEngineRef = useRef<'audio' | 'yt' | 'native'>('audio');
   const ytPlayerRef = useRef<any>(null);
   const isYtReadyRef = useRef<boolean>(false);
   const pendingYtVideoIdRef = useRef<string | null>(null);
@@ -324,6 +323,43 @@ export default function App() {
   useEffect(() => {
     currentTrackRef.current = currentTrack;
   }, [currentTrack]);
+
+  // Android Media3 owns the decoder and clock. Poll its lightweight state so the
+  // WebView can sleep without becoming the source of truth for playback.
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android' || activeEngineRef.current !== 'native') return;
+    let active = true;
+    let handlingEnd = false;
+    const poll = async () => {
+      try {
+        const state = await MusicKKPlayback.getNativeState();
+        if (!active || activeEngineRef.current !== 'native') return;
+        if (state.error) {
+          const failedIndex = candidateIdxRef.current;
+          loadAndPlayCandidate(failedIndex + 1, playbackSeqRef.current, candidateFailureRef.current, currentTimeRef.current);
+          return;
+        }
+        if (Number.isFinite(state.position)) {
+          currentTimeRef.current = Math.max(0, state.position);
+          setCurrentTime(Math.max(0, state.position));
+        }
+        if (Number.isFinite(state.duration) && state.duration > 0) setDuration(state.duration);
+        setIsPlaying(state.isPlaying);
+        if (state.ended && !handlingEnd) {
+          handlingEnd = true;
+          const endedTrack = currentTrackRef.current;
+          if (endedTrack?.id) recordListeningFeedback(endedTrack.id, 'completion');
+          advanceTrackRef.current(1, true);
+          window.setTimeout(() => { handlingEnd = false; }, 500);
+        }
+      } catch {
+        // A temporary bridge failure must not stop Android-owned audio.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [isPlaying, currentTrack?.id, loadAndPlayCandidate, recordListeningFeedback]);
 
   // Keep progress polling lightweight on mobile WebViews. The player UI only
   // needs whole-second updates; playback itself continues independently.
@@ -855,9 +891,7 @@ export default function App() {
 
   const loadAndPlayCandidate = useCallback(
     (idx: number, playSeq: number, onAllFailed: () => void, resumeAt = 0) => {
-      const a1 = audioRef.current;
-      const a2 = audioRef2.current;
-      if (!a1 || !a2 || playSeq !== playbackSeqRef.current) return;
+      if (playSeq !== playbackSeqRef.current) return;
       if (idx >= candidateUrlsRef.current.length) {
         onAllFailed();
         return;
@@ -866,6 +900,36 @@ export default function App() {
       candidateIdxRef.current = idx;
       const url = candidateUrlsRef.current[idx];
 
+      if (Capacitor.getPlatform() === 'android') {
+        const track = currentTrackRef.current;
+        if (!track) { onAllFailed(); return; }
+        candidateIdxRef.current = idx;
+        void MusicKKPlayback.playNative({
+          url,
+          title: track.name,
+          artist: track.artist,
+          album: track.albumName || '',
+          artwork: track.image || '',
+          position: Math.max(0, resumeAt),
+        }).then(() => {
+          if (playSeq !== playbackSeqRef.current) return;
+          activeEngineRef.current = 'native';
+          usingSynthRef.current = false;
+          setCurrentTime(Math.max(0, resumeAt));
+          currentTimeRef.current = Math.max(0, resumeAt);
+          setDuration(track.duration || 0);
+          setIsPlaying(true);
+        }).catch(() => {
+          if (playSeq === playbackSeqRef.current) {
+            loadAndPlayCandidate(idx + 1, playSeq, onAllFailed, resumeAt);
+          }
+        });
+        return;
+      }
+
+      const a1 = audioRef.current;
+      const a2 = audioRef2.current;
+      if (!a1 || !a2) return;
       const outgoing = activeAudioSlotRef.current === 1 ? a1 : a2;
       const incoming = activeAudioSlotRef.current === 1 ? a2 : a1;
       activeAudioSlotRef.current = activeAudioSlotRef.current === 1 ? 2 : 1;
@@ -1221,6 +1285,9 @@ export default function App() {
       } catch {}
     }
     audioEngine.setVolume(volume / 100);
+    if (Capacitor.getPlatform() === 'android') {
+      void MusicKKPlayback.setNativeVolume({ volume: volume / 100 }).catch(() => {});
+    }
   }, [volume]);
 
   useEffect(() => {
@@ -1232,6 +1299,7 @@ export default function App() {
     if (sleepMinutesLeft === null) return;
     if (sleepMinutesLeft <= 0) {
       setIsPlaying(false);
+      if (activeEngineRef.current === 'native') void MusicKKPlayback.pauseNative().catch(() => {});
       audioRef.current?.pause();
       audioRef2.current?.pause();
       try {
@@ -1618,6 +1686,7 @@ export default function App() {
 
       if (nextIdx === null || nextIdx < 0) {
         setIsPlaying(false);
+        if (activeEngineRef.current === 'native') void MusicKKPlayback.pauseNative().catch(() => {});
         audioRef.current?.pause();
         audioRef2.current?.pause();
         try {
@@ -1689,6 +1758,10 @@ export default function App() {
     const audio = activeAudioSlotRef.current === 1 ? audioRef.current : audioRef2.current;
     if (isPlaying) {
       setIsPlaying(false);
+      if (activeEngineRef.current === 'native') {
+        void MusicKKPlayback.pauseNative().catch(() => {});
+        return;
+      }
       if (activeEngineRef.current === 'yt') {
         try {
           ytPlayerRef.current?.pauseVideo?.();
@@ -1700,7 +1773,9 @@ export default function App() {
       return;
     }
 
-    if (activeEngineRef.current === 'yt') {
+    if (activeEngineRef.current === 'native') {
+      void MusicKKPlayback.resumeNative().then(() => setIsPlaying(true)).catch(() => startTrackPlayback(currentTrack));
+    } else if (activeEngineRef.current === 'yt') {
       try {
         ytPlayerRef.current?.playVideo?.();
         setIsPlaying(true);
@@ -1726,7 +1801,9 @@ export default function App() {
       lastProgressUiUpdateRef.current = 0;
       setCurrentTime(clamped);
       synthTimeRef.current = clamped;
-      if (activeEngineRef.current === 'yt') {
+      if (activeEngineRef.current === 'native') {
+        void MusicKKPlayback.seekNative({ position: clamped }).catch(() => {});
+      } else if (activeEngineRef.current === 'yt') {
         try {
           ytPlayerRef.current?.seekTo?.(clamped, true);
         } catch {}
@@ -1756,7 +1833,7 @@ export default function App() {
   // Expose playback to Android's lock screen, notification shade, and headset controls.
   // Media Session is optional, so unsupported browsers keep the normal in-app player.
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (Capacitor.getPlatform() === 'android' || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const session = navigator.mediaSession;
     if (typeof MediaMetadata !== 'undefined' && currentTrack) {
       let artwork: Array<{ src: string; sizes?: string; type?: string }> = [];
@@ -1845,95 +1922,6 @@ export default function App() {
       }
     }
   }, [isPlaying, currentTime, duration]);
-
-  // Keep native notification handlers registered for the app lifetime.
-  // Their ref is refreshed with current React callbacks without unregistering
-  // the Android media session on every queue/progress update.
-  const nativeMediaActionsRef = useRef({ handleTogglePlay, advanceTrack, handleSeek });
-  useEffect(() => {
-    nativeMediaActionsRef.current = { handleTogglePlay, advanceTrack, handleSeek };
-  }, [handleTogglePlay, advanceTrack, handleSeek]);
-
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    const register = (
-      action: 'play' | 'pause' | 'stop' | 'previoustrack' | 'nexttrack' | 'seekbackward' | 'seekforward' | 'seekto',
-      handler: ((details: { seekTime?: number | null }) => void) | null
-    ) => {
-      void MediaSession.setActionHandler({ action }, handler).catch(() => {
-        // Keep in-app playback available if Android declines a media action.
-      });
-    };
-    register('play', () => nativeMediaActionsRef.current.handleTogglePlay());
-    register('pause', () => {
-      if (isPlayingRef.current) nativeMediaActionsRef.current.handleTogglePlay();
-    });
-    register('stop', () => {
-      if (isPlayingRef.current) nativeMediaActionsRef.current.handleTogglePlay();
-    });
-    register('previoustrack', () => nativeMediaActionsRef.current.advanceTrack(-1, false));
-    register('nexttrack', () => nativeMediaActionsRef.current.advanceTrack(1, false));
-    register('seekbackward', () => nativeMediaActionsRef.current.handleSeek(Math.max(0, currentTimeRef.current - 10)));
-    register('seekforward', () => nativeMediaActionsRef.current.handleSeek(Math.min(durationRef.current || 200, currentTimeRef.current + 10)));
-    register('seekto', (details) => {
-      if (typeof details.seekTime === 'number') nativeMediaActionsRef.current.handleSeek(details.seekTime);
-    });
-    return () => {
-      register('play', null);
-      register('pause', null);
-      register('stop', null);
-      register('previoustrack', null);
-      register('nexttrack', null);
-      register('seekbackward', null);
-      register('seekforward', null);
-      register('seekto', null);
-      void MediaSession.setPlaybackState({ playbackState: 'none' }).catch(() => {});
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    const updateNativeMetadata = async () => {
-      try {
-        if (!currentTrack) {
-          await MediaSession.setMetadata({ title: '', artist: '', album: '', artwork: [] });
-          return;
-        }
-        const artwork = currentTrack.image
-          ? [{ src: new URL(currentTrack.image, window.location.href).href }]
-          : [];
-        await MediaSession.setMetadata({
-          title: currentTrack.name,
-          artist: currentTrack.artist,
-          album: currentTrack.albumName || '',
-          artwork,
-        });
-      } catch {
-        // Metadata failures must never interrupt playback.
-      }
-    };
-    void updateNativeMetadata();
-  }, [currentTrack?.id, currentTrack?.name, currentTrack?.artist, currentTrack?.albumName, currentTrack?.image]);
-
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    void MediaSession.setPlaybackState({
-      playbackState: currentTrack ? (isPlaying ? 'playing' : 'paused') : 'none',
-    }).catch(() => {
-      // Native media UI is optional; in-app playback remains available.
-    });
-  }, [currentTrack?.id, isPlaying]);
-
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform() || !currentTrack || duration <= 0 || !Number.isFinite(duration)) return;
-    void MediaSession.setPositionState({
-      duration,
-      playbackRate: 1,
-      position: Math.max(0, Math.min(duration, currentTime)),
-    }).catch(() => {
-      // Position reporting is optional on older Android versions.
-    });
-  }, [currentTrack?.id, currentTime, duration]);
 
   // Keyboard shortcuts
   useEffect(() => {

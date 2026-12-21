@@ -1295,14 +1295,16 @@ export default function App() {
     }
 
     let cancelled = false;
-    fetchTrackLyrics(currentTrack).then((res) => {
-      if (cancelled || !res.lines.length) return;
+    const controller = new AbortController();
+    fetchTrackLyrics(currentTrack, controller.signal).then((res) => {
+      if (cancelled || controller.signal.aborted || !res.lines.length) return;
       if (currentTrack.lyrics?.length && !res.synced) return;
       setLyrics(res.lines);
       setLyricsSynced(res.synced);
     });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [currentTrack?.id]);
 

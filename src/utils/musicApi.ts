@@ -1252,65 +1252,154 @@ export async function searchVideos(query: string): Promise<VideoResult[]> {
   }
 }
 
+export function parseLrcLyrics(value: string): LyricLine[] {
+  const parsed: LyricLine[] = [];
+  for (const rawLine of value.split(/\r?\n/)) {
+    const matches = [...rawLine.matchAll(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+    if (!matches.length) continue;
+    const text = rawLine.replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, '').trim();
+    if (!text) continue;
+    for (const match of matches) {
+      const fraction = (match[3] || '0').padEnd(3, '0').slice(0, 3);
+      const time = Number(match[1]) * 60 + Number(match[2]) + Number(fraction) / 1000;
+      if (Number.isFinite(time)) parsed.push({ time, text });
+    }
+  }
+  return parsed.sort((a, b) => a.time - b.time);
+}
+
+interface LrclibRecord {
+  trackName?: string;
+  artistName?: string;
+  albumName?: string;
+  duration?: number;
+  instrumental?: boolean;
+  plainLyrics?: string | null;
+  syncedLyrics?: string | null;
+}
+
+function normalizeLyricsMatch(value: string): string {
+  return value.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/\\([^)]*\\)|\\[[^\\]]*\\]/g, ' ')
+    .replace(/\\b(remaster(?:ed)?|official|audio|lyrics?|radio edit|version)\\b/g, ' ')
+    .replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+}
+
+function scoreLrclibRecord(record: LrclibRecord, track: Track): number {
+  const expectedTitle = normalizeLyricsMatch(track.name);
+  const actualTitle = normalizeLyricsMatch(record.trackName || '');
+  const expectedArtists = track.artist.split(/,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bwith\\b/i)
+    .map(normalizeLyricsMatch).filter(Boolean);
+  const actualArtist = normalizeLyricsMatch(record.artistName || '');
+  if (!expectedTitle || !actualTitle || !actualArtist) return -1;
+  const titleExact = expectedTitle === actualTitle;
+  const titleContains = expectedTitle.includes(actualTitle) || actualTitle.includes(expectedTitle);
+  const artistMatch = expectedArtists.some((artist) => artist === actualArtist ||
+    artist.includes(actualArtist) || actualArtist.includes(artist));
+  if (!titleExact && !titleContains) return -1;
+  if (!artistMatch) return -1;
+  const expectedDuration = Number(track.duration) || 0;
+  const actualDuration = Number(record.duration) || 0;
+  if (expectedDuration > 30 && actualDuration > 30 && Math.abs(expectedDuration - actualDuration) > 8) return -1;
+  return (titleExact ? 60 : 35) + (artistMatch ? 35 : 0) +
+    (expectedDuration > 30 && actualDuration > 30 ? Math.max(0, 10 - Math.abs(expectedDuration - actualDuration)) : 0);
+}
+
+function mapLrclibRecord(record: LrclibRecord): { lines: LyricLine[]; synced: boolean } {
+  const syncedLines = parseLrcLyrics(record.syncedLyrics || '');
+  if (syncedLines.length) return { lines: syncedLines, synced: true };
+  const plainLines = (record.plainLyrics || '').split(/\\r?\\n/)
+    .map((text) => text.trim()).filter(Boolean).map((text) => ({ time: 0, text }));
+  return { lines: plainLines, synced: false };
+}
+
+async function fetchLrclibLyrics(track: Track, titles: string[], artists: string[]): Promise<{ lines: LyricLine[]; synced: boolean } | null> {
+  const headers = { 'Lrclib-Client': 'MusicKK/1.2.0 (https://github.com/kugisakinobaramio-star/Musick)' };
+  for (const artist of artists.slice(0, 2)) {
+    for (const title of titles.slice(0, 2)) {
+      const params = new URLSearchParams({ track_name: title, artist_name: artist });
+      if (track.albumName?.trim()) params.set('album_name', track.albumName.trim());
+      if (track.duration > 0) params.set('duration', String(Math.round(track.duration)));
+      try {
+        const response = await fetch('https://lrclib.net/api/get?' + params.toString(), { headers });
+        if (response.status === 429) return null;
+        if (!response.ok) continue;
+        const record = await response.json() as LrclibRecord;
+        if (scoreLrclibRecord(record, track) < 0 || record.instrumental) continue;
+        const mapped = mapLrclibRecord(record);
+        if (mapped.lines.length) return mapped;
+      } catch {
+        // Keep trying the app's own lyrics provider and the next safe signature.
+      }
+    }
+  }
+
+  const query = [...titles.slice(0, 2), artists[0] || ''].filter(Boolean).join(' ');
+  if (!query) return null;
+  try {
+    const response = await fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(query), { headers });
+    if (!response.ok) return null;
+    const records = await response.json() as LrclibRecord[];
+    const best = (Array.isArray(records) ? records : [])
+      .map((record) => ({ record, score: scoreLrclibRecord(record, track) }))
+      .filter((item) => item.score >= 70 && !item.record.instrumental)
+      .sort((a, b) => b.score - a.score)[0]?.record;
+    if (best) {
+      const mapped = mapLrclibRecord(best);
+      if (mapped.lines.length) return mapped;
+    }
+  } catch {
+    // LRCLIB is optional; the app remains usable without external lyrics.
+  }
+  return null;
+}
+
 export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine[]; synced: boolean }> {
   const artists = [...new Set([
     track.artist.trim(),
-    track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b/i)[0]?.trim() || '',
+    track.artist.split(/,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bwith\\b/i)[0]?.trim() || '',
   ].filter(Boolean))];
   const stripVersionNoise = (value: string) => value
-    .replace(/\s*[\[(](?:official\s+(?:audio|video)|lyrics?|audio|video|visuali[sz]er|remaster(?:ed)?|radio\s+edit|\d{4}\s+remaster)[^\])]*[\])]/gi, ' ')
-    .replace(/\s+(?:feat(?:uring)?|ft)\.?\s+.+$/i, ' ')
-    .replace(/\s+-\s+(?:official\s+(?:audio|video)|lyrics?|audio|video)$/i, '')
-    .replace(/\s+/g, ' ')
+    .replace(/\\s*[\\[(](?:official\\s+(?:audio|video)|lyrics?|audio|video|visuali[sz]er|remaster(?:ed)?|radio\\s+edit|\\d{4}\\s+remaster)[^\\])]*[\\])]/gi, ' ')
+    .replace(/\\s+(?:feat(?:uring)?|ft)\\.?\\s+.+$/i, ' ')
+    .replace(/\\s+-\\s+(?:official\\s+(?:audio|video)|lyrics?|audio|video)$/i, '')
+    .replace(/\\s+/g, ' ')
     .trim();
   const titles = [...new Set([track.name.trim(), stripVersionNoise(track.name)].filter(Boolean))];
   const requests = artists.flatMap((artist) => titles.map((title) => ({ artist, title })));
   let firstPlainResult: { lines: LyricLine[]; synced: boolean } | null = null;
 
-  // Retry conservative title/artist variants through the existing endpoint.
-  // Prefer real timestamps; never invent timing for plain text lyrics.
-  for (const candidate of requests.slice(0, 6)) {
+  for (const candidate of requests.slice(0, 4)) {
     try {
       const query = '/api/music/lyrics?artist=' + encodeURIComponent(candidate.artist) +
         '&title=' + encodeURIComponent(candidate.title) +
         '&duration=' + Math.round(track.duration || 195);
       const res = await fetch(apiUrl(query));
       if (!res.ok) continue;
-      const json = await res.json() as {
-        ok?: boolean;
-        hasLyrics?: boolean;
-        synced?: boolean;
-        lines?: LyricLine[];
-      };
+      const json = await res.json() as { ok?: boolean; hasLyrics?: boolean; synced?: boolean; lines?: LyricLine[] };
       if (!json.ok || !json.hasLyrics || !Array.isArray(json.lines) || !json.lines.length) continue;
-      const lines = json.lines
-        .filter((line) => line && typeof line.text === 'string' && line.text.trim())
-        .map((line) => ({
-          time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0,
-          text: line.text.trim(),
-        }))
+      const lines = json.lines.filter((line) => line && typeof line.text === 'string' && line.text.trim())
+        .map((line) => ({ time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0, text: line.text.trim() }))
         .sort((a, b) => a.time - b.time);
       if (!lines.length) continue;
       const result = { lines, synced: Boolean(json.synced && lines.some((line) => line.time > 0)) };
       if (result.synced) return result;
       if (!firstPlainResult) firstPlainResult = result;
     } catch {
-      // A failed variant must not block the remaining candidates.
+      // A failed provider variant must not block other lyric sources.
     }
   }
 
   if (firstPlainResult) return firstPlainResult;
+  const external = await fetchLrclibLyrics(track, titles, artists);
+  if (external) return external;
+
   if (track.lyrics?.length) {
-    const lines = track.lyrics
-      .filter((line) => line && typeof line.text === 'string' && line.text.trim())
-      .map((line) => ({
-        time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0,
-        text: line.text.trim(),
-      }))
+    const lines = track.lyrics.filter((line) => line && typeof line.text === 'string' && line.text.trim())
+      .map((line) => ({ time: Number.isFinite(Number(line.time)) ? Math.max(0, Number(line.time)) : 0, text: line.text.trim() }))
       .sort((a, b) => a.time - b.time);
     return { lines, synced: lines.some((line) => line.time > 0) };
   }
-
   return { lines: [], synced: false };
 }
 export interface BackendUserState {

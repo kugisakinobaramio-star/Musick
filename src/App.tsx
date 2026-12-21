@@ -1310,6 +1310,7 @@ export default function App() {
   const startTrackPlayback = useCallback(
     (track: Track) => {
       const audio = audioRef.current;
+      if (activeEngineRef.current === 'native') void MusicKKPlayback.pauseNative().catch(() => {});
       const playSeq = ++playbackSeqRef.current;
       // Stop both native slots before starting a new track so an outgoing stream
       // cannot remain audible when the next track resolves or switches engines.
@@ -1371,7 +1372,7 @@ export default function App() {
 
       let didForceRefresh = false;
       const playNativeAudioCandidates = (urls: string[]) => {
-        if (playSeq !== playbackSeqRef.current || !audio) return;
+        if (playSeq !== playbackSeqRef.current) return;
         activeEngineRef.current = 'audio';
         try {
           ytPlayerRef.current?.pauseVideo?.();
@@ -1903,7 +1904,7 @@ export default function App() {
   }, [handleTogglePlay, advanceTrack, handleSeek]);
 
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (Capacitor.getPlatform() === 'android' || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const session = navigator.mediaSession;
     session.playbackState = currentTrack ? (isPlaying ? 'playing' : 'paused') : 'none';
     if (!currentTrack) {

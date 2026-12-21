@@ -1321,7 +1321,7 @@ function mapLrclibRecord(record: LrclibRecord): { lines: LyricLine[]; synced: bo
   return { lines: plainLines, synced: false };
 }
 
-async function fetchLrclibLyrics(track: Track, titles: string[], artists: string[]): Promise<{ lines: LyricLine[]; synced: boolean } | null> {
+async function fetchLrclibLyrics(track: Track, titles: string[], artists: string[], signal?: AbortSignal): Promise<{ lines: LyricLine[]; synced: boolean } | null> {
   const headers = { 'Lrclib-Client': 'MusicKK/1.2.0 (https://github.com/kugisakinobaramio-star/Musick)' };
   for (const artist of artists.slice(0, 2)) {
     for (const title of titles.slice(0, 2)) {
@@ -1329,7 +1329,7 @@ async function fetchLrclibLyrics(track: Track, titles: string[], artists: string
       if (track.albumName?.trim()) params.set('album_name', track.albumName.trim());
       if (track.duration > 0) params.set('duration', String(Math.round(track.duration)));
       try {
-        const response = await fetch('https://lrclib.net/api/get?' + params.toString(), { headers });
+        const response = await fetch('https://lrclib.net/api/get?' + params.toString(), { headers, signal });
         if (response.status === 429) return null;
         if (!response.ok) continue;
         const record = await response.json() as LrclibRecord;
@@ -1345,7 +1345,7 @@ async function fetchLrclibLyrics(track: Track, titles: string[], artists: string
   const query = [...titles.slice(0, 2), artists[0] || ''].filter(Boolean).join(' ');
   if (!query) return null;
   try {
-    const response = await fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(query), { headers });
+    const response = await fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(query), { headers, signal });
     if (!response.ok) return null;
     const records = await response.json() as LrclibRecord[];
     const best = (Array.isArray(records) ? records : [])
@@ -1362,7 +1362,7 @@ async function fetchLrclibLyrics(track: Track, titles: string[], artists: string
   return null;
 }
 
-export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine[]; synced: boolean }> {
+export async function fetchTrackLyrics(track: Track, signal?: AbortSignal): Promise<{ lines: LyricLine[]; synced: boolean }> {
   const artists = [...new Set([
     track.artist.trim(),
     track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b/i)[0]?.trim() || '',
@@ -1378,11 +1378,12 @@ export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine
   let firstPlainResult: { lines: LyricLine[]; synced: boolean } | null = null;
 
   for (const candidate of requests.slice(0, 4)) {
+    if (signal?.aborted) return { lines: [], synced: false };
     try {
       const query = '/api/music/lyrics?artist=' + encodeURIComponent(candidate.artist) +
         '&title=' + encodeURIComponent(candidate.title) +
         '&duration=' + Math.round(track.duration || 195);
-      const res = await fetch(apiUrl(query));
+      const res = await fetch(apiUrl(query), { signal });
       if (!res.ok) continue;
       const json = await res.json() as { ok?: boolean; hasLyrics?: boolean; synced?: boolean; lines?: LyricLine[] };
       if (!json.ok || !json.hasLyrics || !Array.isArray(json.lines) || !json.lines.length) continue;
@@ -1400,7 +1401,8 @@ export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine
 
   // A synced external match is more useful than a plain-text internal match.
   // Keep the internal result as a fallback if LRCLIB has no verified match.
-  const external = await fetchLrclibLyrics(track, titles, artists);
+  if (signal?.aborted) return { lines: [], synced: false };
+  const external = await fetchLrclibLyrics(track, titles, artists, signal);
   if (external?.synced) return external;
   if (firstPlainResult) return firstPlainResult;
   if (external) return external;

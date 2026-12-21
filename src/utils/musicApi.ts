@@ -216,6 +216,10 @@ function searchTextTokens(value: string): string[] {
 
 export function areSearchTokensSimilar(left: string, right: string): boolean {
   if (left === right) return true;
+  // Prefix matching helps when listeners remember only part of a long title
+  // or type a shortened transliteration. Keep it bounded to avoid generic hits.
+  if (Math.min(left.length, right.length) >= 3 &&
+      (left.startsWith(right) || right.startsWith(left))) return true;
   if (Math.min(left.length, right.length) < 4 || Math.abs(left.length - right.length) > 1) return false;
   if (left.endsWith('s') && left.slice(0, -1) === right) return true;
   if (right.endsWith('s') && right.slice(0, -1) === left) return true;
@@ -252,8 +256,8 @@ export function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' |
   const exactTitle = title.join(' ') === q.join(' ');
   const exactArtist = artist.join(' ') === q.join(' ');
   const weightedCoverage = (titleHits + artistHits + albumHits * 0.25) / q.length;
-  return exactTitle || exactArtist || titleHits > 0 && weightedCoverage >= 0.45 ||
-    artistHits > 0 && weightedCoverage >= 0.55;
+  return exactTitle || exactArtist || titleHits > 0 && weightedCoverage >= 0.34 ||
+    artistHits > 0 && weightedCoverage >= 0.44;
 }
 
 function scoreSearchCandidate(track: Track, query: string): number {

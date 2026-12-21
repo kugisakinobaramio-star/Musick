@@ -221,16 +221,46 @@ function searchTextTokens(value: string): string[] {
     .filter((token) => token.length > 1 || /[^\x00-\x7f]/.test(token));
 }
 
-function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
+export function areSearchTokensSimilar(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (Math.min(left.length, right.length) < 4 || Math.abs(left.length - right.length) > 1) return false;
+  if (left.endsWith('s') && left.slice(0, -1) === right) return true;
+  if (right.endsWith('s') && right.slice(0, -1) === left) return true;
+  // One-edit tolerance catches common typing mistakes without turning broad
+  // unrelated queries into false-positive music matches.
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) { i += 1; j += 1; continue; }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) i += 1;
+    else if (right.length > left.length) j += 1;
+    else { i += 1; j += 1; }
+  }
+  if (i < left.length || j < right.length) edits += 1;
+  return edits <= 1;
+}
+
+function countSimilarTokenHits(queryTokens: string[], candidateTokens: string[]): number {
+  return queryTokens.filter((token) => candidateTokens.some((candidate) => areSearchTokensSimilar(token, candidate))).length;
+}
+
+export function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
   const q = searchTextTokens(query);
   if (!q.length) return true;
-  const title = new Set(searchTextTokens(track.name));
-  const artist = new Set(searchTextTokens(track.artist));
-  const album = new Set(searchTextTokens(track.albumName));
-  const hits = q.filter((token) => title.has(token)).length + q.filter((token) => artist.has(token)).length + q.filter((token) => album.has(token)).length * 0.35;
-  const exactTitle = searchTextTokens(track.name).join(' ') === q.join(' ');
-  const exactArtist = searchTextTokens(track.artist).join(' ') === q.join(' ');
-  return exactTitle || exactArtist || hits / q.length >= 0.5;
+  const title = searchTextTokens(track.name);
+  const artist = searchTextTokens(track.artist);
+  const album = searchTextTokens(track.albumName);
+  const titleHits = countSimilarTokenHits(q, title);
+  const artistHits = countSimilarTokenHits(q, artist);
+  const albumHits = countSimilarTokenHits(q, album);
+  const exactTitle = title.join(' ') === q.join(' ');
+  const exactArtist = artist.join(' ') === q.join(' ');
+  const weightedCoverage = (titleHits + artistHits + albumHits * 0.25) / q.length;
+  return exactTitle || exactArtist || titleHits > 0 && weightedCoverage >= 0.45 ||
+    artistHits > 0 && weightedCoverage >= 0.55;
 }
 
 function scoreSearchCandidate(track: Track, query: string): number {
@@ -241,9 +271,9 @@ function scoreSearchCandidate(track: Track, query: string): number {
   const qText = q.join(' ');
   const titleText = title.join(' ');
   const artistText = artist.join(' ');
-  let score = titleText === qText ? 120 : titleText.startsWith(qText) ? 85 : q.filter((token) => title.includes(token)).length * 18;
-  score += artistText === qText ? 105 : q.filter((token) => artist.includes(token)).length * 16;
-  score += q.filter((token) => album.includes(token)).length * 4;
+  let score = titleText === qText ? 120 : titleText.startsWith(qText) ? 85 : countSimilarTokenHits(q, title) * 18;
+  score += artistText === qText ? 105 : countSimilarTokenHits(q, artist) * 16;
+  score += countSimilarTokenHits(q, album) * 4;
   score += Math.min(8, Math.log10(Math.max(1, track.playCount || 1)) * 2);
   const hay = `${track.name} ${track.albumName}`.toLowerCase();
   if (/\b(mashup|remix|sped\s*up|slowed|lo-fi|cover)\b/.test(hay) && !/\b(mashup|remix|sped|lo-fi|cover)\b/.test(query.toLowerCase())) {

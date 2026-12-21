@@ -616,12 +616,12 @@ test('lyrics lookup candidates must match both title and artist, with compatible
 
 test('removeQueueItem preserves the current track index and reports when playback must change', () => {
   const beforeCurrent = removeQueueItem(sampleTracks, 2, 0);
-  assert.deepEqual(beforeCurrent.queue.map((track) => track.id).slice(0, 4), ['t2', 't3', 't4']);
+  assert.deepEqual(beforeCurrent.queue.map((track) => track.id), ['t2', 't3', 't4']);
   assert.equal(beforeCurrent.currentIndex, 1);
   assert.equal(beforeCurrent.removedCurrent, false);
 
   const current = removeQueueItem(sampleTracks, 1, 1);
-  assert.deepEqual(current.queue.map((track) => track.id).slice(0, 4), ['t1', 't3', 't4']);
+  assert.deepEqual(current.queue.map((track) => track.id), ['t1', 't3', 't4']);
   assert.equal(current.currentIndex, 1);
   assert.equal(current.removedCurrent, true);
 
@@ -730,9 +730,9 @@ test('shuffle bag contains each queued track once and excludes the current track
 });
 
 test('shuffle bag handles empty queues and duplicate track IDs', () => {
-  assert.deepEqual(createShuffleBag([], undefined, () => 0.25).slice(0, 4), []);
+  assert.deepEqual(createShuffleBag([], undefined, () => 0.25), []);
   const duplicateQueue = [sampleTracks[0], sampleTracks[0], sampleTracks[1]];
-  assert.deepEqual(createShuffleBag(duplicateQueue, 'missing', () => 0.25).sort().slice(0, 4), ['t1', 't2']);
+  assert.deepEqual(createShuffleBag(duplicateQueue, 'missing', () => 0.25).sort(), ['t1', 't2']);
 });
 
 test('Discover eligibility rejects emoji spam uploader handles and deduplicates soundtrack co-credits', () => {

@@ -340,7 +340,7 @@ export function ExpandedPlayer({
 
           {lyrics.length === 0 ? (
             <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">
-              Lyrics unavailable for this recording.
+              No lyrics available for this recording. Playback continues normally.
             </div>
           ) : (
             <div ref={lyricListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-2">

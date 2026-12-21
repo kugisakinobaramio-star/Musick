@@ -830,10 +830,25 @@ export function enqueueSyncTask(
 
 export function markSyncSuccess(
   uid: string,
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  completedTask?: SyncQueueItem | null
 ): void {
   if (!uid || !storage) return;
   try {
+    // A sync may finish after a newer local change has been queued. Only clear
+    // the exact task represented by the uploaded snapshot, never newer work.
+    if (completedTask !== undefined) {
+      const current = getSyncQueue(uid, storage)[0];
+      if (completedTask === null) {
+        if (current) return;
+      } else if (
+        !current ||
+        current.id !== completedTask.id ||
+        current.updatedAtMs !== completedTask.updatedAtMs
+      ) {
+        return;
+      }
+    }
     storage.removeItem(`${SYNC_QUEUE_PREFIX}${uid}`);
   } catch {
     // Ignore storage errors

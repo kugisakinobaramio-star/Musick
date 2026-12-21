@@ -1745,7 +1745,10 @@ export default function App() {
     if (Capacitor.getPlatform() !== 'android' || activeEngineRef.current !== 'native') return;
     let active = true;
     let handlingEnd = false;
+    let polling = false;
     const poll = async () => {
+      if (!active || polling) return;
+      polling = true;
       try {
         const state = await MusicKKPlayback.getNativeState();
         if (!active || activeEngineRef.current !== 'native') return;
@@ -1769,10 +1772,14 @@ export default function App() {
         }
       } catch {
         // A temporary bridge failure must not stop Android-owned audio.
+      } finally {
+        polling = false;
       }
     };
     void poll();
-    const timer = window.setInterval(() => { void poll(); }, 500);
+    // Progress is displayed at whole-second precision. Avoid waking the
+    // WebView twice per second or overlapping slow native bridge requests.
+    const timer = window.setInterval(() => { void poll(); }, 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, [isPlaying, currentTrack?.id, loadAndPlayCandidate, recordListeningFeedback]);
 

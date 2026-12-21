@@ -1288,7 +1288,7 @@ export default function App() {
     }
     if (currentTrack.lyrics?.length) {
       setLyrics(currentTrack.lyrics);
-      setLyricsSynced(true);
+      setLyricsSynced(currentTrack.lyrics.some((line) => Number.isFinite(line.time) && line.time > 0));
     } else {
       setLyrics([]);
       setLyricsSynced(false);

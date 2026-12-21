@@ -324,43 +324,6 @@ export default function App() {
     currentTrackRef.current = currentTrack;
   }, [currentTrack]);
 
-  // Android Media3 owns the decoder and clock. Poll its lightweight state so the
-  // WebView can sleep without becoming the source of truth for playback.
-  useEffect(() => {
-    if (Capacitor.getPlatform() !== 'android' || activeEngineRef.current !== 'native') return;
-    let active = true;
-    let handlingEnd = false;
-    const poll = async () => {
-      try {
-        const state = await MusicKKPlayback.getNativeState();
-        if (!active || activeEngineRef.current !== 'native') return;
-        if (state.error) {
-          const failedIndex = candidateIdxRef.current;
-          loadAndPlayCandidate(failedIndex + 1, playbackSeqRef.current, candidateFailureRef.current, currentTimeRef.current);
-          return;
-        }
-        if (Number.isFinite(state.position)) {
-          currentTimeRef.current = Math.max(0, state.position);
-          setCurrentTime(Math.max(0, state.position));
-        }
-        if (Number.isFinite(state.duration) && state.duration > 0) setDuration(state.duration);
-        setIsPlaying(state.isPlaying);
-        if (state.ended && !handlingEnd) {
-          handlingEnd = true;
-          const endedTrack = currentTrackRef.current;
-          if (endedTrack?.id) recordListeningFeedback(endedTrack.id, 'completion');
-          advanceTrackRef.current(1, true);
-          window.setTimeout(() => { handlingEnd = false; }, 500);
-        }
-      } catch {
-        // A temporary bridge failure must not stop Android-owned audio.
-      }
-    };
-    void poll();
-    const timer = window.setInterval(() => { void poll(); }, 500);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [isPlaying, currentTrack?.id, loadAndPlayCandidate, recordListeningFeedback]);
-
   // Keep progress polling lightweight on mobile WebViews. The player UI only
   // needs whole-second updates; playback itself continues independently.
   useEffect(() => {
@@ -1753,6 +1716,43 @@ export default function App() {
     return () => cleanups.forEach((cleanup) => cleanup());
   }, [advanceTrack, loadAndPlayCandidate, showToast, expandedPlayerOpen, activeView, recordListeningFeedback]);
 
+  // Android Media3 owns the decoder and clock. Poll its lightweight state so the
+  // WebView can sleep without becoming the source of truth for playback.
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android' || activeEngineRef.current !== 'native') return;
+    let active = true;
+    let handlingEnd = false;
+    const poll = async () => {
+      try {
+        const state = await MusicKKPlayback.getNativeState();
+        if (!active || activeEngineRef.current !== 'native') return;
+        if (state.error) {
+          const failedIndex = candidateIdxRef.current;
+          loadAndPlayCandidate(failedIndex + 1, playbackSeqRef.current, candidateFailureRef.current, currentTimeRef.current);
+          return;
+        }
+        if (Number.isFinite(state.position)) {
+          currentTimeRef.current = Math.max(0, state.position);
+          setCurrentTime(Math.max(0, state.position));
+        }
+        if (Number.isFinite(state.duration) && state.duration > 0) setDuration(state.duration);
+        setIsPlaying(state.isPlaying);
+        if (state.ended && !handlingEnd) {
+          handlingEnd = true;
+          const endedTrack = currentTrackRef.current;
+          if (endedTrack?.id) recordListeningFeedback(endedTrack.id, 'completion');
+          advanceTrackRef.current(1, true);
+          window.setTimeout(() => { handlingEnd = false; }, 500);
+        }
+      } catch {
+        // A temporary bridge failure must not stop Android-owned audio.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [isPlaying, currentTrack?.id, loadAndPlayCandidate, recordListeningFeedback]);
+
   const handleTogglePlay = useCallback(() => {
     if (!currentTrack) return;
     const audio = activeAudioSlotRef.current === 1 ? audioRef.current : audioRef2.current;
@@ -1856,7 +1856,7 @@ export default function App() {
   }, [currentTrack?.id, currentTrack?.name, currentTrack?.artist, currentTrack?.albumName, currentTrack?.image]);
 
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (Capacitor.getPlatform() === 'android' || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const session = navigator.mediaSession;
     const register = (
       action: MediaSessionAction,

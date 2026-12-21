@@ -50,3 +50,11 @@ The review is based on visible recording evidence; it does not establish network
 - Do not merge the PR, tag a stable release or publish a stable APK without explicit approval.
 - Keep motion restrained and performance-friendly. No decorative animation overhaul.
 - A CI pass is not a substitute for physical Android playback/share-intent verification.
+
+
+## Follow-up implementation: Android-owned playback
+The earlier candidate only exposed metadata and media-session controls while the actual decoder remained inside WebView HTML audio. That architecture could be suspended when Android backgrounded the WebView.
+
+The current release-candidate work replaces that arrangement on Android with AndroidX Media3 ExoPlayer hosted by a generated `MediaSessionService`. The service owns the audio decoder, media session, notification, audio focus and screen-off wake lock. The Capacitor bridge sends resolved stream URLs and track metadata to the service. Web playback remains the browser fallback.
+
+This change does not make every provider URL compatible with ExoPlayer automatically. Provider URL expiry, headers, codecs, HLS variants and network handoff still require device testing. YouTube iframe playback is not a reliable background-audio source and must not be presented as such.

@@ -43,3 +43,29 @@ if "registerPlugin(MusicKKPlaybackPlugin.class)" not in main_text:
 if "MusicKKPlaybackService" in plugin_text or list(Path("android/app/src/main/java").rglob("MusicKKPlaybackService.java")):
     sys.exit("Redundant generic foreground service must not duplicate the MediaSession plugin service")
 print("MusicKK Android Spotify share and Assistant media-search integration verified.")
+
+service = Path("android/app/src/main/java").rglob("MusicKKPlaybackService.java")
+services = list(service)
+gradle = Path("android/app/build.gradle")
+gradle_text = gradle.read_text(encoding="utf-8") if gradle.is_file() else ""
+if len(services) != 1:
+    sys.exit("Android Media3 playback service is missing")
+service_text = services[0].read_text(encoding="utf-8")
+for required in ("MediaSessionService", "ExoPlayer", "setAudioAttributes", "setHandleAudioBecomingNoisy", "onGetSession", "ACTION_PLAY"):
+    if required not in service_text:
+        sys.exit(f"Media3 background playback service is missing: {required}")
+for required in ("media3-exoplayer:1.11.1", "media3-session:1.11.1", "media3-exoplayer-hls:1.11.1"):
+    if required not in gradle_text:
+        sys.exit(f"Media3 Gradle dependency is missing: {required}")
+if not any(node.tag == "service" and node.get(android + "name") == ".MusicKKPlaybackService"
+           and node.get(android + "foregroundServiceType") == "mediaPlayback"
+           for node in root.findall("./application/service")):
+    sys.exit("Media3 foreground media-playback service manifest entry is missing")
+permissions = [node.get(android + "name") for node in root.findall("uses-permission")]
+for required in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"):
+    if required not in permissions:
+        sys.exit(f"Required Android foreground service permission is missing: {required}")
+for required in ("playNative", "pauseNative", "resumeNative", "seekNative", "getNativeState"):
+    if required not in plugin_text:
+        sys.exit(f"Native Media3 bridge is missing: {required}")
+print("MusicKK Android Media3 background playback integration verified.")

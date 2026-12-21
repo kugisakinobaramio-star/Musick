@@ -344,6 +344,30 @@ const REGIONAL_DISCOVERY_ARTISTS: Record<MusicRegion, string[]> = {
 };
 
 /**
+ * Interleave artist buckets so global shelves stay varied even when one
+ * artist dominates provider popularity metadata.
+ */
+export function diversifyDiscoveryTracks(input: Track[]): Track[] {
+  const byArtist = new Map<string, Track[]>();
+  for (const track of input) {
+    const artistKey = (track.artist || 'unknown').split(',')[0].trim().toLowerCase();
+    const bucket = byArtist.get(artistKey) || [];
+    bucket.push(track);
+    byArtist.set(artistKey, bucket);
+  }
+  const buckets = [...byArtist.values()]
+    .map((bucket) => bucket.sort((a, b) => (b.playCount || 0) - (a.playCount || 0)));
+  const interleaved: Track[] = [];
+  const maxDepth = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  for (let round = 0; round < maxDepth; round += 1) {
+    for (const bucket of buckets) {
+      if (bucket[round]) interleaved.push(bucket[round]);
+    }
+  }
+  return dedupeCanonicalTracks(interleaved);
+}
+
+/**
  * Build Discover shelves from actual song-search results, then keep only tracks
  * with a confirmed full-length audio URL. This is client-only and uses the
  * existing search endpoint without changing any server behavior.
@@ -382,25 +406,7 @@ export async function fetchPlayableDiscoveries(region: MusicRegion, refresh = fa
       }
     }
 
-    // Mix artist pools instead of allowing the highest-play-count artist to
-    // occupy most of the shelf. Keep the ranking signal within each artist.
-    const byArtist = new Map<string, Track[]>();
-    for (const track of collected) {
-      const artistKey = (track.artist || 'unknown').split(',')[0].trim().toLowerCase();
-      const bucket = byArtist.get(artistKey) || [];
-      bucket.push(track);
-      byArtist.set(artistKey, bucket);
-    }
-    const diversified: Track[] = [];
-    const artistBuckets = [...byArtist.values()]
-      .map((bucket) => bucket.sort((a, b) => (b.playCount || 0) - (a.playCount || 0)));
-    for (let round = 0; round < 12; round += 1) {
-      for (const bucket of artistBuckets) {
-        if (bucket[round]) diversified.push(bucket[round]);
-      }
-    }
-    const tracks = dedupeCanonicalTracks(diversified)
-      .slice(0, 80);
+    const tracks = diversifyDiscoveryTracks(collected).slice(0, 80);
     if (tracks.length) {
       try {
         if (typeof localStorage !== 'undefined') {

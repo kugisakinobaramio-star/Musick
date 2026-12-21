@@ -397,36 +397,35 @@ export function parsePlainLyricsToLines(rawLyrics: string, durationSec: number):
 export function resolveActiveLyricPair(
   lines: LyricLine[],
   currentTimeSec: number,
-  durationSec: number
+  _durationSec: number
 ): { activeIndex: number; current: string; next: string } {
-  if (!lines.length) {
-    return { activeIndex: -1, current: '', next: '' };
+  if (!lines.length) return { activeIndex: -1, current: '', next: '' };
+
+  // Plain lyrics have no timing metadata. Never manufacture a karaoke clock
+  // from track duration; show the text without a misleading active-line marker.
+  const hasTimedLines = lines.some((line) => Number.isFinite(line.time) && line.time > 0);
+  if (!hasTimedLines) {
+    return { activeIndex: -1, current: '', next: lines[0]?.text || '' };
   }
 
-  const hasTimedLines = lines.some((l) => l.time > 0);
-  if (!hasTimedLines && durationSec > 0) {
-    const progress = Math.max(0, Math.min(0.9999, currentTimeSec / durationSec));
-    const idx = Math.floor(progress * lines.length);
-    return {
-      activeIndex: idx,
-      current: lines[idx]?.text || '',
-      next: lines[idx + 1]?.text || '',
-    };
-  }
-
-  let activeIdx = 0;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].time <= currentTimeSec + 0.15) {
-      activeIdx = i;
+  const targetTime = Math.max(0, currentTimeSec) + 0.08;
+  let low = 0;
+  let high = lines.length - 1;
+  let activeIdx = -1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    if (lines[mid].time <= targetTime) {
+      activeIdx = mid;
+      low = mid + 1;
     } else {
-      break;
+      high = mid - 1;
     }
   }
 
   return {
     activeIndex: activeIdx,
-    current: lines[activeIdx]?.text || '',
-    next: lines[activeIdx + 1]?.text || '',
+    current: activeIdx >= 0 ? lines[activeIdx]?.text || '' : '',
+    next: lines[activeIdx + 1]?.text || lines[0]?.text || '',
   };
 }
 

@@ -184,7 +184,7 @@ gradle_text = gradle.read_text(encoding="utf-8")
 if "androidx.media3:media3-exoplayer" not in gradle_text:
     gradle_text = re.sub(
         r"dependencies\s*\{",
-        'dependencies {\n    implementation "androidx.media3:media3-exoplayer:1.11.1"\n    implementation "androidx.media3:media3-session:1.11.1"',
+        'dependencies {\n    implementation "androidx.media3:media3-exoplayer:1.11.1"\n    implementation "androidx.media3:media3-session:1.11.1"\n    implementation "androidx.media3:media3-exoplayer-hls:1.11.1"',
         gradle_text,
         count=1,
     )
@@ -294,7 +294,7 @@ public final class MusicKKPlaybackService extends MediaSessionService {
 
     public JSObject snapshot() {
         JSObject state = new JSObject();
-        state.put("isPlaying", player != null && player.isPlaying());
+        state.put("isPlaying", player != null && player.getPlayWhenReady());
         state.put("position", player == null ? 0 : Math.max(0L, player.getCurrentPosition()) / 1000.0);
         long duration = player == null ? C.TIME_UNSET : player.getDuration();
         state.put("duration", duration == C.TIME_UNSET || duration < 0 ? 0 : duration / 1000.0);

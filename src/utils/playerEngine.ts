@@ -283,7 +283,7 @@ export function getSearchFallbackQueries(query: string): string[] {
   }
 
   const tokens = trimmed.split(/\s+/).filter(Boolean);
-  if (tokens.length < 2) return [];
+  if (tokens.length < 3) return []; // Two-word artist/title searches are already sufficiently specific.
 
   // Support title-first, artist-first, reordered words and common filler
   // words. Candidate ranking still checks title/artist overlap.

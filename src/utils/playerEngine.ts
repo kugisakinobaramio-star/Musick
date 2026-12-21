@@ -283,16 +283,25 @@ export function getSearchFallbackQueries(query: string): string[] {
   }
 
   const tokens = trimmed.split(/\s+/).filter(Boolean);
-  if (tokens.length < 3) return [];
+  if (tokens.length < 2) return [];
 
-  // Free-text searches have no dependable title/artist boundary. Try
-  // prefixes and suffixes so title-first and artist-first input both work.
-  return [
+  // Support title-first, artist-first, reordered words and common filler
+  // words. Candidate ranking still checks title/artist overlap.
+  const stopWords = new Set(['the', 'a', 'an', 'and', 'or', 'song', 'track', 'play', 'music', 'by', 'from']);
+  const core = tokens.filter((token) => !stopWords.has(token.toLowerCase()));
+  const variants = [
     tokens.slice(0, -1).join(' '),
     tokens.slice(0, -2).join(' '),
     tokens.slice(-1).join(' '),
     tokens.slice(-2).join(' '),
-  ].filter((candidate, index, all) => Boolean(candidate) && all.indexOf(candidate) === index);
+    [...tokens].reverse().join(' '),
+    core.join(' '),
+    core.length > 2 ? core.slice(1).join(' ') : '',
+    core.length > 2 ? [core[0], ...core.slice(2)].join(' ') : '',
+  ];
+  return [...new Set(variants.map((candidate) => candidate.trim()).filter(Boolean))]
+    .filter((candidate) => candidate.toLowerCase() !== trimmed.toLowerCase())
+    .slice(0, 6);
 }
 
 export function isRelevantSongSearchCandidate(

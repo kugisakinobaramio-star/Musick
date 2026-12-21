@@ -133,6 +133,9 @@ export function useCloudSync({
       return;
     }
 
+    // Remember which durable queue revision this upload is satisfying.
+    // Newer edits queued during the network request must survive its success.
+    const completedTask = getSyncQueue(uid)[0] || null;
     syncingRef.current = true;
     setSyncState('syncing');
     setSyncError('');
@@ -168,8 +171,8 @@ export function useCloudSync({
           : undefined
       );
       cloudMetaRef.current = updatedMeta;
-      markSyncSuccess(uid);
-      setPendingQueueCount(0);
+      markSyncSuccess(uid, undefined, completedTask);
+      setPendingQueueCount(getSyncQueue(uid).length);
       setLastSyncedAtMs(Date.now());
       setSyncState('synced');
       setSyncError('');

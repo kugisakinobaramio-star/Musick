@@ -636,13 +636,13 @@ test('removeQueueItem preserves the current track index and reports when playbac
 });
 
 test('search fallback covers title-first, artist-first, and explicit title/artist queries', () => {
-  assert.deepEqual(getSearchFallbackQueries('Maharani Arpit Bala').slice(0, 4), ['Maharani Arpit', 'Maharani', 'Bala', 'Arpit Bala']);
-  assert.deepEqual(getSearchFallbackQueries('Arpit Bala Maharani').slice(0, 4), ['Arpit Bala', 'Arpit', 'Maharani', 'Bala Maharani']);
-  assert.deepEqual(getSearchFallbackQueries('A Sky Full of Stars Coldplay').slice(0, 4), ['A Sky Full of Stars', 'A Sky Full of', 'Coldplay', 'Stars Coldplay']);
-  assert.deepEqual(getSearchFallbackQueries('Maharani - Arpit Bala').slice(0, 3), ['Maharani', 'Arpit Bala', 'Arpit Bala Maharani']);
-  assert.deepEqual(getSearchFallbackQueries('Arpit Bala by Maharani').slice(0, 3), ['Arpit Bala', 'Maharani', 'Maharani Arpit Bala']);
-  assert.deepEqual(getSearchFallbackQueries('Billie Eilish').slice(0, 4), []);
-  assert.deepEqual(getSearchFallbackQueries('Maharani').slice(0, 4), []);
+  assert.deepEqual(getSearchFallbackQueries('Maharani Arpit Bala'), ['Maharani Arpit', 'Maharani', 'Bala', 'Arpit Bala', 'Bala Arpit Maharani', 'Maharani Bala']);
+  assert.deepEqual(getSearchFallbackQueries('Arpit Bala Maharani'), ['Arpit Bala', 'Arpit', 'Maharani', 'Bala Maharani', 'Maharani Bala Arpit', 'Arpit Maharani']);
+  assert.deepEqual(getSearchFallbackQueries('A Sky Full of Stars Coldplay'), ['A Sky Full of Stars', 'A Sky Full of', 'Coldplay', 'Stars Coldplay', 'Coldplay Stars of Full Sky A', 'Sky Full of Stars Coldplay']);
+  assert.deepEqual(getSearchFallbackQueries('Maharani - Arpit Bala'), ['Maharani', 'Arpit Bala', 'Arpit Bala Maharani']);
+  assert.deepEqual(getSearchFallbackQueries('Arpit Bala by Maharani'), ['Arpit Bala', 'Maharani', 'Maharani Arpit Bala']);
+  assert.deepEqual(getSearchFallbackQueries('Billie Eilish'), []);
+  assert.deepEqual(getSearchFallbackQueries('Maharani'), []);
 });
 
 test('song search candidate matching uses title and artist tokens for both query orders', () => {

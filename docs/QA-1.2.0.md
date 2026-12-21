@@ -91,3 +91,20 @@ A successful APK build does not satisfy these gates. Physical-device verificatio
 - [ ] Automated CSS guardrail: `python3 scripts/test-mobile-interactions.py`.
 
 Automated CSS guardrails validate the presence of minimum-size rules. They do not prove rendered hit areas or replace device testing with TalkBack and real taps.
+
+
+## Native Android background playback acceptance (Media3)
+- [ ] Confirm Android build installs the generated `MusicKKPlaybackService` as a `MediaSessionService`.
+- [ ] Start a full-length HTTP(S) stream, then background MusicKK and lock the screen for at least 15 minutes.
+- [ ] Confirm audio continues while WebView JavaScript is suspended; do not use an active app timer as proof.
+- [ ] Confirm Media3 notification and lock-screen metadata show the correct track, artist and artwork.
+- [ ] Test system play/pause and seek while MusicKK is backgrounded, then reopen the app and confirm state catches up.
+- [ ] Test incoming call, navigation audio, notification sounds, Bluetooth disconnect and wired-headset removal.
+- [ ] Test Wi-Fi to mobile-data handoff, weak network, expired stream URL and candidate fallback.
+- [ ] Test Android 13/14/15 notification permission states and battery saver.
+- [ ] Verify no second player or duplicate MusicKK notification is active.
+- [ ] Verify audio stops when the user explicitly pauses, stops playback, or the sleep timer expires.
+- [ ] Verify playback survives opening another app and screen-off. Force-stop is a separate expected termination case.
+- [ ] Test a long playlist and track transitions; this initial native path owns the active stream, while queue progression still depends on the app process and must be validated separately.
+
+The Android client now uses Media3 ExoPlayer inside a dedicated MediaSessionService with audio-focus handling, noisy-route handling and a local wake mode. This is an architectural implementation, not physical-device proof. Do not mark the background gate complete until the tests above pass on real hardware.

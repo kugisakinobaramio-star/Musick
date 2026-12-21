@@ -162,7 +162,8 @@ for permission in (
     "android.permission.WAKE_LOCK",
 ):
     if not any(node.tag == "uses-permission" and node.get(ANDROID + "name") == permission for node in root.findall("uses-permission")):
-        ET.SubElement(root, "uses-permission", {ANDROID + "name": permission})
+        permission_node = ET.Element("uses-permission", {ANDROID + "name": permission})
+        root.insert(list(root).index(app), permission_node)
 
 service_name = package + ".MusicKKPlaybackService"
 service = next((node for node in app.findall("service") if node.get(ANDROID + "name") in (".MusicKKPlaybackService", service_name)), None)

@@ -26,7 +26,7 @@ test('failed refresh preserves all last-known-good source metadata', () => {
 
 
 test('LRC parser expands multiple timestamps and sorts timed lyric lines', () => {
-  assert.deepEqual(parseLrcLyrics('[00:12.30][00:14.50]First line\\n[01:02.005]Second line'), [
+  assert.deepEqual(parseLrcLyrics('[00:12.30][00:14.50]First line\n[01:02.005]Second line'), [
     { time: 12.3, text: 'First line' },
     { time: 14.5, text: 'First line' },
     { time: 62.005, text: 'Second line' },

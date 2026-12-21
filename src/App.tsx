@@ -654,13 +654,15 @@ export default function App() {
   const [globalTracksLoaded, setGlobalTracksLoaded] = useState(false);
   const [globalTracksLoading, setGlobalTracksLoading] = useState(false);
   const [globalDiscoveryRetry, setGlobalDiscoveryRetry] = useState(0);
+  const globalDiscoveryRequestRef = useRef(0);
   useEffect(() => {
     if (globalTracksLoaded) return;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const requestId = ++globalDiscoveryRequestRef.current;
     setGlobalTracksLoading(true);
     fetchPlayableDiscoveries('GLOBAL').then((tracks) => {
-      if (cancelled) return;
+      if (cancelled || requestId !== globalDiscoveryRequestRef.current) return;
       setGlobalTracks(tracks);
       // An empty response is not a successful load. Keep the shelf eligible
       // for another attempt instead of permanently caching an empty UI state.
@@ -671,13 +673,13 @@ export default function App() {
         }, 45_000);
       }
     }).catch(() => {
-      if (!cancelled) {
+      if (!cancelled && requestId === globalDiscoveryRequestRef.current) {
         retryTimer = setTimeout(() => {
           if (!cancelled) setGlobalDiscoveryRetry((value) => value + 1);
         }, 45_000);
       }
     }).finally(() => {
-      if (!cancelled) setGlobalTracksLoading(false);
+      if (!cancelled && requestId === globalDiscoveryRequestRef.current) setGlobalTracksLoading(false);
     });
     return () => {
       cancelled = true;
@@ -2699,14 +2701,21 @@ export default function App() {
                 onToggleDownload={handleToggleDownload}
                 onOpenArtistName={openArtistByName}
                 onRefresh={async () => {
-                  const [freshGlobal, freshRegional] = await Promise.all([
-                    fetchPlayableDiscoveries('GLOBAL', true),
-                    fetchPlayableDiscoveries(region, true),
-                  ]);
-                  setGlobalTracks(freshGlobal);
-                  setGlobalTracksLoaded(freshGlobal.length > 0);
-                  if (!freshGlobal.length) setGlobalDiscoveryRetry((value) => value + 1);
-                  setRegionalTracks(freshRegional);
+                  const requestId = ++globalDiscoveryRequestRef.current;
+                  setGlobalTracksLoading(true);
+                  try {
+                    const [freshGlobal, freshRegional] = await Promise.all([
+                      fetchPlayableDiscoveries('GLOBAL', true),
+                      fetchPlayableDiscoveries(region, true),
+                    ]);
+                    if (requestId !== globalDiscoveryRequestRef.current) return;
+                    setGlobalTracks(freshGlobal);
+                    setGlobalTracksLoaded(freshGlobal.length > 0);
+                    if (!freshGlobal.length) setGlobalDiscoveryRetry((value) => value + 1);
+                    setRegionalTracks(freshRegional);
+                  } finally {
+                    if (requestId === globalDiscoveryRequestRef.current) setGlobalTracksLoading(false);
+                  }
                 }}
                 likedTracks={Object.values(recommendationLikedMap)}
                 playCounts={playCounts}

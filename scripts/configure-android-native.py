@@ -224,7 +224,7 @@ public final class MusicKKPlaybackService extends MediaSessionService {
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
-        player = new ExoPlayer.Builder(this).build();
+        player = new ExoPlayer.Builder(this).setWakeMode(C.WAKE_MODE_LOCAL).build();
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

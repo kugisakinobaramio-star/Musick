@@ -27,7 +27,7 @@ export interface NativePlaybackRequest {
 }
 
 export interface MusicKKPlaybackPlugin {
-  playNative(options: NativePlaybackRequest): Promise<void>;
+  playNative(options: NativePlaybackRequest): Promise<{ notificationsEnabled?: boolean }>;
   pauseNative(): Promise<void>;
   resumeNative(): Promise<void>;
   seekNative(options: { position: number }): Promise<void>;

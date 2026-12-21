@@ -1283,16 +1283,16 @@ interface LrclibRecord {
 }
 
 function normalizeLyricsMatch(value: string): string {
-  return value.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
-    .replace(/\\([^)]*\\)|\\[[^\\]]*\\]/g, ' ')
-    .replace(/\\b(remaster(?:ed)?|official|audio|lyrics?|radio edit|version)\\b/g, ' ')
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+  return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\b(remaster(?:ed)?|official|audio|lyrics?|radio edit|version)\b/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 }
 
 function scoreLrclibRecord(record: LrclibRecord, track: Track): number {
   const expectedTitle = normalizeLyricsMatch(track.name);
   const actualTitle = normalizeLyricsMatch(record.trackName || '');
-  const expectedArtists = track.artist.split(/,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bwith\\b/i)
+  const expectedArtists = track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b/i)
     .map(normalizeLyricsMatch).filter(Boolean);
   const actualArtist = normalizeLyricsMatch(record.artistName || '');
   if (!expectedTitle || !actualTitle || !actualArtist) return -1;
@@ -1312,7 +1312,7 @@ function scoreLrclibRecord(record: LrclibRecord, track: Track): number {
 function mapLrclibRecord(record: LrclibRecord): { lines: LyricLine[]; synced: boolean } {
   const syncedLines = parseLrcLyrics(record.syncedLyrics || '');
   if (syncedLines.length) return { lines: syncedLines, synced: true };
-  const plainLines = (record.plainLyrics || '').split(/\\r?\\n/)
+  const plainLines = (record.plainLyrics || '').split(/\r?\n/)
     .map((text) => text.trim()).filter(Boolean).map((text) => ({ time: 0, text }));
   return { lines: plainLines, synced: false };
 }
@@ -1361,13 +1361,13 @@ async function fetchLrclibLyrics(track: Track, titles: string[], artists: string
 export async function fetchTrackLyrics(track: Track): Promise<{ lines: LyricLine[]; synced: boolean }> {
   const artists = [...new Set([
     track.artist.trim(),
-    track.artist.split(/,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bwith\\b/i)[0]?.trim() || '',
+    track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b/i)[0]?.trim() || '',
   ].filter(Boolean))];
   const stripVersionNoise = (value: string) => value
-    .replace(/\\s*[\\[(](?:official\\s+(?:audio|video)|lyrics?|audio|video|visuali[sz]er|remaster(?:ed)?|radio\\s+edit|\\d{4}\\s+remaster)[^\\])]*[\\])]/gi, ' ')
-    .replace(/\\s+(?:feat(?:uring)?|ft)\\.?\\s+.+$/i, ' ')
-    .replace(/\\s+-\\s+(?:official\\s+(?:audio|video)|lyrics?|audio|video)$/i, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s*[\[(](?:official\s+(?:audio|video)|lyrics?|audio|video|visuali[sz]er|remaster(?:ed)?|radio\s+edit|\d{4}\s+remaster)[^\])]*[\])]/gi, ' ')
+    .replace(/\s+(?:feat(?:uring)?|ft)\.?\s+.+$/i, ' ')
+    .replace(/\s+-\s+(?:official\s+(?:audio|video)|lyrics?|audio|video)$/i, '')
+    .replace(/\s+/g, ' ')
     .trim();
   const titles = [...new Set([track.name.trim(), stripVersionNoise(track.name)].filter(Boolean))];
   const requests = artists.flatMap((artist) => titles.map((title) => ({ artist, title })));

@@ -51,7 +51,7 @@ gradle_text = gradle.read_text(encoding="utf-8") if gradle.is_file() else ""
 if len(services) != 1:
     sys.exit("Android Media3 playback service is missing")
 service_text = services[0].read_text(encoding="utf-8")
-for required in ("MediaSessionService", "ExoPlayer", "setAudioAttributes", "setHandleAudioBecomingNoisy", "onGetSession", "ACTION_PLAY"):
+for required in ("MediaSessionService", "ExoPlayer", "setAudioAttributes", "setHandleAudioBecomingNoisy", "setWakeMode(C.WAKE_MODE_LOCAL)", "onGetSession", "ACTION_PLAY"):
     if required not in service_text:
         sys.exit(f"Media3 background playback service is missing: {required}")
 for required in ("media3-exoplayer:1.11.1", "media3-session:1.11.1", "media3-exoplayer-hls:1.11.1"):

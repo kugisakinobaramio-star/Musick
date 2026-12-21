@@ -894,8 +894,11 @@ export default function App() {
           album: track.albumName || '',
           artwork: track.image || '',
           position: Math.max(0, resumeAt),
-        }).then(() => {
+        }).then((result) => {
           if (playSeq !== playbackSeqRef.current) return;
+          if (result?.notificationsEnabled === false) {
+            showToast('Playback is running, but notifications are disabled. Allow MusicKK notifications in Android Settings to show playback controls.');
+          }
           activeEngineRef.current = 'native';
           usingSynthRef.current = false;
           setCurrentTime(Math.max(0, resumeAt));

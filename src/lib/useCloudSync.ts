@@ -183,6 +183,9 @@ export function useCloudSync({
     } catch (err) {
       const msg = toFriendlySyncError(err);
       markSyncFailure(uid, msg);
+      // Keep the retry attached to its original account, but never surface an
+      // old account's sync failure in the UI after the user has switched.
+      if (auth.currentUser?.uid !== uid) return;
       setPendingQueueCount(getSyncQueue(uid).length);
       setSyncError(msg);
       setSyncState(isNetworkOrOfflineError(err) ? 'offline' : 'error');

@@ -30,7 +30,7 @@ interface DiscoverViewProps {
 }
 
 const LANGUAGES: Array<MusicLanguage | 'All'> = ['All', 'Hindi', 'Punjabi', 'Haryanvi', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Gujarati', 'Bhojpuri', 'Urdu', 'English', 'Japanese', 'Korean', 'French', 'Spanish', 'Chinese', 'Arabic'];
-const DISCOVER_MODES = ['Global Charts', 'Global Discover', 'Language Mix', 'Mood Mix', 'Regional Discover'] as const;
+const DISCOVER_MODES = ['Personalized Discover', 'Global Charts', 'Global Discover', 'Language Mix', 'Mood Mix', 'Regional Discover'] as const;
 type DiscoverMode = typeof DISCOVER_MODES[number];
 const MOODS: Array<DiscoverMood | 'All'> = ['All', 'Bollywood Romantic', 'Anime & J-Pop', 'Late Night Dark', 'Acoustic Unplugged', 'Workout Energy', 'Indie & R&B'];
 
@@ -56,7 +56,7 @@ export function DiscoverView({
   favoriteArtists,
   preferredMoods,
 }: DiscoverViewProps) {
-  const [mode, setMode] = useState<DiscoverMode>('Global Charts');
+  const [mode, setMode] = useState<DiscoverMode>('Personalized Discover');
   const [language, setLanguage] = useState<MusicLanguage | 'All'>('All');
   const [mood, setMood] = useState<DiscoverMood | 'All'>('All');
   const [rotation, setRotation] = useState(0);
@@ -67,9 +67,11 @@ export function DiscoverView({
         ? globalTracks
         : mode === 'Regional Discover'
           ? regionalTracks
-          : [...globalTracks, ...regionalTracks, ...tracks];
+          : mode === 'Personalized Discover'
+            ? [...tracks, ...globalTracks, ...regionalTracks, ...likedTracks, ...recentlyPlayed]
+            : [...globalTracks, ...regionalTracks, ...tracks];
     return dedupeCanonicalTracks(rawPool.filter(isQualityDiscoverTrack));
-  }, [mode, globalTracks, regionalTracks, tracks]);
+  }, [mode, globalTracks, regionalTracks, tracks, likedTracks, recentlyPlayed]);
 
   const varied = useMemo(
     () => curateAIRecommendations(
@@ -105,8 +107,8 @@ export function DiscoverView({
           <Compass className="h-5 w-5" />
           <span className="text-xs font-bold uppercase tracking-[0.18em]">MusicKK Discover</span>
         </div>
-        <h1 className="mt-3 text-2xl font-extrabold text-white sm:text-3xl">Discover by Language &amp; Mood</h1>
-        <p className="mt-2 max-w-2xl text-sm text-zinc-300">Explore worldwide charts, new discoveries, language mixes, sound-based moods and regional music.</p>
+        <h1 className="mt-3 text-2xl font-extrabold text-white sm:text-3xl">Music that finds you</h1>
+        <p className="mt-2 max-w-2xl text-sm text-zinc-300">A living mix shaped by what you play, save and explore, alongside worldwide discoveries.</p>
         <button type="button" disabled={refreshing} onClick={async () => {
           setRefreshing(true);
           try { await onRefresh(); setRotation((value) => value + 7); }
@@ -140,12 +142,13 @@ export function DiscoverView({
           </div>
         </div>
       )}
-      <p className="text-[11px] text-zinc-500">Filters use catalogue language, genre, tempo and explicit mood tags. Unknown metadata stays unclassified.</p>
+      {mode === 'Personalized Discover' && <p className="text-[11px] text-zinc-500">Ranked from your likes, listening history, followed artists and language preferences. New listeners get a broad starter mix.</p>}
+      {(mode === 'Mood Mix' || mode === 'Language Mix') && <p className="text-[11px] text-zinc-500">Filters use available catalogue metadata. Unknown metadata stays unclassified.</p>}
 
       <div className="flex items-baseline justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-xl font-bold text-white">{mode}</h2>
-          <p className="text-xs text-zinc-400">Chart data ranks popular tracks; discovery pools diversify repeated artists.</p>
+          <p className="text-xs text-zinc-400">{mode === 'Personalized Discover' ? 'Your taste, refreshed with new sounds.' : 'Chart data ranks popular tracks; discovery pools diversify repeated artists.'}</p>
         </div>
         {visible.length > 0 && <button type="button" onClick={() => onPlayTrackList(visible, 0)} className="shrink-0 whitespace-nowrap text-xs font-bold text-zinc-300 hover:text-white"><Play className="mr-1 inline h-3.5 w-3.5 fill-current" /> Play all</button>}
       </div>

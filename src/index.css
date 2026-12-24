@@ -3,12 +3,16 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --bg-shell: #000000;
-    --bg-panel: #121212;
-    --bg-elevated: #18181b;
-    --bg-hover: #242428;
-    --accent-emerald: #1db954;
-    --line: rgba(255, 255, 255, 0.08);
+    --bg-shell: #06040b;
+    --bg-panel: #0d0916;
+    --bg-elevated: #151024;
+    --bg-hover: #211936;
+    --accent-emerald: #8b5cf6;
+    --accent-hover: #a78bfa;
+    --accent-soft: #ddd6fe;
+    --accent-rgb: 139, 92, 246;
+    --accent-fg: #ffffff;
+    --line: rgba(196, 181, 253, 0.1);
   }
 
   html,
@@ -22,8 +26,8 @@
   body {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    background-color: #000000;
-    color: #ffffff;
+    background-color: var(--bg-shell);
+    color: #f8f7ff;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     min-height: 100vh;
     overflow-x: hidden;
@@ -35,12 +39,14 @@
   }
 }
 
-/* Sleek Spotify-style progress & volume sliders */
+/* Sleek violet-accent progress & volume sliders */
 input[type='range'].sp-range {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
+  accent-color: var(--accent-emerald);
+  touch-action: pan-y;
 }
 
 input[type='range'].sp-range::-webkit-slider-runnable-track {
@@ -56,6 +62,7 @@ input[type='range'].sp-range::-webkit-slider-thumb {
   height: 12px;
   border-radius: 999px;
   background: #ffffff;
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.55);
   margin-top: -4px;
   opacity: 0;
   transition: opacity 0.12s ease, transform 0.12s ease;
@@ -81,20 +88,18 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(167, 139, 250, 0.22);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(167, 139, 250, 0.38);
 }
 
-
-/* Harmonia visual system: restrained depth, consistent controls, and touch-friendly states. */
 @layer base {
   ::selection {
-    color: #06130b;
-    background: rgba(29, 185, 84, 0.72);
+    color: var(--accent-fg);
+    background: rgba(var(--accent-rgb), 0.72);
   }
 
   button,
@@ -108,7 +113,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   a:focus-visible,
   input:focus-visible,
   [role='button']:focus-visible {
-    outline: 2px solid rgba(91, 224, 137, 0.9);
+    outline: 2px solid rgba(var(--accent-rgb), 0.9);
     outline-offset: 3px;
   }
 
@@ -125,61 +130,72 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+    .live-wallpaper-video {
+      opacity: 0.22 !important;
+    }
   }
 }
 
 @layer components {
   .harmonia-main-panel {
-    border: 1px solid rgba(255, 255, 255, 0.055);
+    border: 1px solid rgba(196, 181, 253, 0.075);
     background:
-      radial-gradient(ellipse at 50% -18%, rgba(36, 91, 57, 0.22), transparent 48%),
-      linear-gradient(155deg, #151816 0%, #111312 42%, #101110 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+      radial-gradient(ellipse at 70% -10%, rgba(var(--accent-rgb), 0.16), transparent 52%),
+      linear-gradient(165deg, #0f0a1b 0%, #090611 45%, #06040b 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
   }
 
   .harmonia-header {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.065);
-    background: rgba(5, 7, 6, 0.88);
-    -webkit-backdrop-filter: blur(18px);
-    backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(196, 181, 253, 0.09);
+    background: rgba(7, 5, 13, 0.86);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
   }
 
   .harmonia-sidebar {
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    background: linear-gradient(165deg, #171a18 0%, #111312 72%);
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(196, 181, 253, 0.08);
+    background: linear-gradient(180deg, #100b1d 0%, #090611 72%);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
   }
 
   .harmonia-player-shell {
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    background: linear-gradient(180deg, rgba(24, 28, 25, 0.98), rgba(10, 12, 11, 0.99));
-    box-shadow: 0 -14px 42px rgba(0, 0, 0, 0.22);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-top: 1px solid rgba(196, 181, 253, 0.1);
+    background: var(--bg-shell);
+    box-shadow: 0 -14px 42px rgba(0, 0, 0, 0.34);
+  }
+
+  @media (min-width: 768px) {
+    .harmonia-player-shell {
+      background: linear-gradient(180deg, rgba(16, 11, 29, 0.96), rgba(6, 4, 11, 0.99));
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
   }
 
   .harmonia-music-card {
-    border: 1px solid rgba(255, 255, 255, 0.045);
-    background: linear-gradient(145deg, rgba(34, 39, 35, 0.78), rgba(22, 25, 23, 0.96));
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(196, 181, 253, 0.075);
+    background: linear-gradient(155deg, rgba(28, 20, 48, 0.72), rgba(14, 10, 25, 0.94));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     transition: background 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
   }
 
   .harmonia-music-card:hover {
-    border-color: rgba(110, 218, 145, 0.2);
-    background: linear-gradient(145deg, rgba(42, 52, 44, 0.92), rgba(25, 30, 27, 0.98));
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.2);
+    border-color: rgba(var(--accent-rgb), 0.36);
+    background: linear-gradient(155deg, rgba(40, 27, 68, 0.88), rgba(18, 12, 32, 0.98));
+    box-shadow: 0 14px 32px rgba(var(--accent-rgb), 0.14);
     transform: translateY(-2px);
   }
 
   .harmonia-quick-pick {
-    border: 1px solid rgba(255, 255, 255, 0.055);
-    background: linear-gradient(105deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.035));
+    border: 1px solid rgba(196, 181, 253, 0.085);
+    background: linear-gradient(105deg, rgba(28, 20, 48, 0.78), rgba(16, 12, 29, 0.72));
     transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
   }
 
   .harmonia-quick-pick:hover {
-    border-color: rgba(110, 218, 145, 0.22);
-    background: linear-gradient(105deg, rgba(63, 115, 77, 0.25), rgba(255, 255, 255, 0.055));
+    border-color: rgba(var(--accent-rgb), 0.38);
+    background: linear-gradient(105deg, rgba(var(--accent-rgb), 0.24), rgba(20, 14, 36, 0.85));
     transform: translateY(-1px);
   }
 
@@ -189,13 +205,13 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   }
 
   .harmonia-track-row:hover {
-    border-color: rgba(255, 255, 255, 0.055);
-    background: rgba(255, 255, 255, 0.055);
+    border-color: rgba(196, 181, 253, 0.09);
+    background: rgba(196, 181, 253, 0.06);
   }
 
   .harmonia-track-row[data-current='true'] {
-    border-color: rgba(55, 190, 100, 0.16);
-    background: linear-gradient(90deg, rgba(29, 185, 84, 0.13), rgba(255, 255, 255, 0.035));
+    border-color: rgba(var(--accent-rgb), 0.3);
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.18), rgba(255, 255, 255, 0.03));
   }
 
   .harmonia-icon-button {
@@ -209,25 +225,32 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   }
 
   .harmonia-icon-button:hover {
-    border-color: rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.075);
+    border-color: rgba(196, 181, 253, 0.14);
+    background: rgba(196, 181, 253, 0.09);
   }
 
   .harmonia-chip {
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(196, 181, 253, 0.12);
     transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
   }
 
-  input[type='range'].sp-range {
-    accent-color: #43d477;
-    touch-action: pan-y;
+  .musickk-glow-btn {
+    background: var(--accent-emerald);
+    color: var(--accent-fg);
+    box-shadow: 0 8px 26px rgba(var(--accent-rgb), 0.42);
+    transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .musickk-glow-btn:hover {
+    background: var(--accent-hover);
+    box-shadow: 0 10px 30px rgba(var(--accent-rgb), 0.56);
   }
 
   @media (max-width: 639px) {
     .harmonia-main-panel {
       border-right: 0;
       border-left: 0;
-      border-radius: 0.85rem 0.85rem 0 0;
+      border-radius: 0;
     }
 
     .harmonia-music-card:hover,
@@ -237,8 +260,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   }
 }
 
-
-/* Musick first-run welcome motion: subtle enough for low-powered Android devices. */
+/* Musick first-run welcome motion */
 @keyframes musick-mark-float {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-7px) scale(1.015); }
@@ -254,395 +276,121 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 .welcome-mark { animation: musick-mark-float 3.6s ease-in-out infinite; }
 .welcome-ring { animation: musick-ring-pulse 3.6s ease-in-out infinite; }
 .welcome-orb { animation: musick-orb-breathe 5s ease-in-out infinite; }
+@keyframes musickk-eq-pulse {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+.musickk-eq-bar {
+  transform-origin: bottom center;
+  animation: musickk-eq-pulse 0.85s ease-in-out infinite;
+}
+.musickk-eq-bar:nth-child(2) { animation-delay: 0.2s; animation-duration: 0.72s; }
+.musickk-eq-bar:nth-child(3) { animation-delay: 0.4s; animation-duration: 0.96s; }
 @media (prefers-reduced-motion: reduce) {
-  .welcome-mark, .welcome-ring, .welcome-orb { animation: none !important; }
+  .welcome-mark, .welcome-ring, .welcome-orb, .musickk-eq-bar { animation: none !important; }
 }
 
-
-/* Android edge-to-edge and keyboard-safe layout corrections. */
-.musick-app-shell {
-  padding-top: env(safe-area-inset-top, 0px);
-  min-height: 0;
+/* OLED pure-black surface mode */
+html[data-surface='oled'] {
+  --bg-shell: #000000;
+  --bg-panel: #000000;
+  --bg-elevated: #0a090e;
+  --bg-hover: #14121c;
 }
 
-.harmonia-player-shell {
-  padding-bottom: 0;
+html[data-surface='oled'],
+html[data-surface='oled'] body {
+  background-color: #000000;
 }
 
-.musick-mobile-nav {
-  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
-  min-height: calc(3.5rem + env(safe-area-inset-bottom, 0px));
-  flex-shrink: 0;
+html[data-surface='oled'] .harmonia-main-panel,
+html[data-surface='oled'] .harmonia-sidebar {
+  background: #000000;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
 }
 
-.musick-modal-backdrop {
-  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+html[data-surface='oled'] .harmonia-header {
+  background: rgba(0, 0, 0, 0.94);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
 }
 
-.musick-modal-panel {
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem);
-  min-height: 0;
-  overscroll-behavior: contain;
+html[data-surface='oled'] .harmonia-player-shell {
+  background: #000000;
+  border-top-color: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
 }
 
-.musick-touch-target {
-  min-width: 44px;
-  min-height: 44px;
+html[data-surface='oled'] .harmonia-music-card,
+html[data-surface='oled'] .harmonia-quick-pick {
+  background: #07060a;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
 }
 
-@media (max-width: 639px) {
-  .musick-modal-backdrop {
-    align-items: end;
-    padding: 0;
-  }
-
-  .musick-modal-panel {
-    width: 100%;
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px));
-    border-radius: 1.25rem 1.25rem 0 0;
-    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-  }
-
-  .harmonia-main-panel {
-    min-height: 0;
-  }
-
-  .harmonia-main-panel > div:first-child {
-    scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom, 0px));
-  }
+html[data-surface='oled'] .harmonia-music-card:hover,
+html[data-surface='oled'] .harmonia-quick-pick:hover {
+  background: #100e17;
+  border-color: rgba(var(--accent-rgb), 0.35);
 }
 
-
-.musick-modal-panel input:not([type='range']),
-.musick-modal-panel select {
-  min-height: 44px;
-  scroll-margin-block: 1rem;
+html[data-surface='oled'] .expanded-player-shell {
+  background: #000000 !important;
 }
 
-.musick-modal-panel button {
-  min-height: 44px;
-  touch-action: manipulation;
+/* Map brand accent utilities seamlessly to the active accent theme (Violet default). */
+html[data-accent] .bg-\[\#1DB954\],
+html[data-accent] .bg-\[\#62f58a\] {
+  background-color: var(--accent-emerald) !important;
+  color: var(--accent-fg) !important;
 }
 
-.musick-modal-panel input,
-.musick-modal-panel select,
-.musick-modal-panel textarea {
-  font-size: 16px;
+html[data-accent] .hover\:bg-\[\#1ed760\]:hover,
+html[data-accent] .hover\:bg-\[\#83ffa4\]:hover {
+  background-color: var(--accent-hover) !important;
 }
 
-@media (max-width: 639px) {
-  .harmonia-player-shell .md\\:hidden {
-    margin-bottom: 0.25rem;
-  }
-
-  .musick-mobile-nav button {
-    touch-action: manipulation;
-  }
+html[data-accent] .text-\[\#1DB954\],
+html[data-accent] .text-\[\#62f58a\],
+html[data-accent] .text-\[\#62F58A\],
+html[data-accent] .hover\:text-\[\#1DB954\]:hover,
+html[data-accent] .hover\:text-\[\#9ce8b7\]:hover {
+  color: var(--accent-emerald) !important;
 }
 
-
-/* Device-adaptive layout: compact phones, tablets, landscape and keyboard resize. */
-.musick-app-shell {
-  width: 100%;
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
-  padding-top: env(safe-area-inset-top, 0px);
+html[data-accent] .text-\[\#9ce8b7\],
+html[data-accent] .text-\[\#b7f4ca\],
+html[data-accent] .text-\[\#86dba4\],
+html[data-accent] .text-\[\#79e99f\],
+html[data-accent] .text-\[\#9fffb7\] {
+  color: var(--accent-soft) !important;
 }
 
-.musick-app-shell > .harmonia-header {
-  min-height: 3.5rem;
+html[data-accent] .bg-\[\#1DB954\]\/15,
+html[data-accent] .bg-\[\#1DB954\]\/20,
+html[data-accent] .bg-\[\#62f58a\]\/\[0\.07\],
+html[data-accent] .bg-\[\#62f58a\]\/\[0\.08\] {
+  background-color: rgba(var(--accent-rgb), 0.18) !important;
 }
 
-.harmonia-main-panel,
-.harmonia-main-panel > div {
-  min-width: 0;
-  min-height: 0;
+html[data-accent] .border-\[\#1DB954\],
+html[data-accent] .border-\[\#62f58a\]\/20,
+html[data-accent] .border-\[\#62f58a\]\/25,
+html[data-accent] .border-\[\#62F58A\]\/25,
+html[data-accent] .focus\:border-\[\#1DB954\]:focus,
+html[data-accent] .focus-within\:border-\[\#62f58a\]\/50:focus-within {
+  border-color: rgba(var(--accent-rgb), 0.45) !important;
 }
 
-.harmonia-main-panel > div:first-child {
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
+html[data-accent] .group-hover\/bar\:bg-\[\#1DB954\] {
+  background-color: var(--accent-emerald) !important;
 }
 
-.musick-modal-backdrop {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+html[data-accent] input[type='range'].sp-range {
+  accent-color: var(--accent-emerald);
 }
 
-.musick-modal-backdrop > div {
-  min-height: 0;
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.musick-expanded-player {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  overscroll-behavior-y: contain;
-}
-
-@media (max-width: 767px) {
-  .musick-app-shell > .flex.min-h-0.flex-1 {
-    gap: 0;
-    padding-inline: 0;
-  }
-
-  .harmonia-main-panel {
-    border-left: 0;
-    border-right: 0;
-    border-radius: 0;
-  }
-
-  .harmonia-main-panel > div:first-child {
-    padding-inline: 1rem;
-    scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
-  }
-
-  .harmonia-header {
-    gap: 0.35rem;
-    padding-inline: 0.5rem;
-  }
-
-  .harmonia-header > div:first-child {
-    min-width: 0;
-    gap: 0.4rem;
-  }
-
-  .harmonia-header > div:last-child {
-    gap: 0.25rem;
-  }
-
-  .musick-mobile-nav {
-    min-height: calc(4rem + env(safe-area-inset-bottom, 0px));
-    padding-top: 0.25rem;
-    padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
-  }
-
-  .musick-mobile-nav button {
-    min-width: 0;
-    min-height: 44px;
-    touch-action: manipulation;
-  }
-
-  .harmonia-player-shell > div:first-child {
-    margin-inline: 0.5rem;
-  }
-
-  .musick-modal-backdrop {
-    align-items: flex-end;
-    padding: 0;
-  }
-
-  .musick-modal-backdrop > div {
-    width: 100%;
-    max-width: none;
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 0.25rem);
-    border-radius: 1.15rem 1.15rem 0 0;
-    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-  }
-
-  .musick-expanded-player {
-    overflow-y: auto;
-  }
-
-  .musick-expanded-player .musick-expanded-artwork {
-    max-height: 30dvh;
-  }
-}
-
-/* Use the phone interaction model on narrow tablets; avoid a squeezed desktop player. */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .harmonia-main-panel > div:first-child {
-    padding-inline: 1.25rem;
-  }
-
-  .musick-mobile-nav {
-    min-height: 3.75rem;
-  }
-}
-
-/* Short landscape screens and keyboards: preserve controls without crushing content. */
-@media (max-width: 767px) and (max-height: 680px) {
-  .harmonia-header {
-    min-height: 3rem;
-    height: 3rem;
-  }
-
-  .harmonia-player-shell .mx-2.mb-1 {
-    margin-bottom: 0.2rem;
-  }
-
-  .harmonia-player-shell .mx-2.mb-1 > div:first-child {
-    padding-block: 0.25rem;
-  }
-
-  .musick-mobile-nav {
-    min-height: calc(3.25rem + env(safe-area-inset-bottom, 0px));
-  }
-
-  .musick-expanded-player .musick-expanded-artwork {
-    max-height: 22dvh;
-  }
-
-  .musick-expanded-player .mx-auto.grid {
-    gap: 0.75rem;
-  }
-}
-
-@media (max-width: 359px) {
-  .harmonia-header > div:first-child {
-    gap: 0.25rem;
-  }
-
-  .harmonia-header > div:last-child {
-    gap: 0.125rem;
-  }
-
-  .harmonia-player-shell .mx-2.mb-1 > div:first-child {
-    gap: 0.25rem;
-    padding-inline: 0.375rem;
-  }
-
-  .harmonia-player-shell .mx-2.mb-1 .harmonia-mini-player-action {
-    width: 2.25rem;
-    min-width: 2.25rem;
-  }
-}
-
-
-/* Keyboard-first interaction without forcing the mobile IME on dialog open. */
-.musick-modal-panel button,
-.musick-modal-panel input,
-.musick-modal-panel select,
-.musick-modal-panel textarea {
-  scroll-margin-block: 0.75rem;
-}
-
-@media (max-width: 767px) {
-  .musick-modal-panel {
-    max-width: 100%;
-  }
-
-  .musick-modal-panel .grid {
-    min-width: 0;
-  }
-
-  .musick-modal-panel input,
-  .musick-modal-panel select,
-  .musick-modal-panel textarea {
-    width: 100%;
-    max-width: 100%;
-  }
-}
-
-
-/* Final interaction pass: enlarge hit areas without enlarging icon artwork. */
-.harmonia-icon-button,
-.harmonia-mini-player-action {
-  box-sizing: border-box;
-  min-width: 44px;
-  min-height: 44px;
-  touch-action: manipulation;
-}
-
-.harmonia-track-row button,
-.harmonia-track-row [role='button'] {
-  box-sizing: border-box;
-  min-width: 44px;
-  min-height: 44px;
-  touch-action: manipulation;
-}
-
-.harmonia-chip {
-  min-height: 40px;
-  touch-action: manipulation;
-}
-
-.musick-app-shell button,
-.musick-app-shell a,
-.musick-app-shell [role='button'] {
-  -webkit-tap-highlight-color: transparent;
-}
-
-.musick-modal-panel {
-  overscroll-behavior: contain;
-  scroll-padding-block: 1rem;
-}
-
-.musick-modal-panel :is(input, select, textarea, button):focus-visible {
-  scroll-margin-block: 1rem;
-}
-
-@media (max-width: 767px) {
-  /* Keep player actions reachable on narrow devices without squeezing artwork. */
-  .harmonia-player-shell .harmonia-mini-player-action {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .harmonia-player-shell .mx-2.mb-1 {
-    margin-inline: 0.375rem;
-  }
-
-  /* When Android resizes the WebView for the IME, let content scroll instead
-     of clipping the active field behind the keyboard. */
-  .musick-app-shell {
-    height: 100dvh;
-    max-height: 100dvh;
-  }
-
-  .musick-modal-backdrop {
-    max-height: 100dvh;
-    align-items: flex-end;
-  }
-
-  .musick-modal-panel {
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px));
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-  }
-}
-
-@media (max-width: 359px) {
-  .harmonia-track-row button,
-  .harmonia-track-row [role='button'] {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .harmonia-chip {
-    min-height: 40px;
-    padding-inline: 0.625rem;
-  }
-}
-
-
-/* Close remaining compact-control gaps found in component-level review. */
-.harmonia-header button,
-.musick-expanded-player button,
-.musick-modal-panel button {
-  box-sizing: border-box;
-  min-width: 44px;
-  min-height: 44px;
-  touch-action: manipulation;
-}
-
-.harmonia-player-shell button[aria-label*='Download'],
-.harmonia-player-shell button[aria-label*='Remove'] {
-  min-width: 44px;
-  min-height: 44px;
-}
-
-@media (max-width: 767px) {
-  .musick-expanded-player {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-
-  .musick-expanded-player .sp-range {
-    min-height: 32px;
-  }
+html[data-accent] .harmonia-track-row[data-current='true'] {
+  border-color: rgba(var(--accent-rgb), 0.28);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.16), rgba(255, 255, 255, 0.03));
 }

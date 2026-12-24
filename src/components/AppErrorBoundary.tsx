@@ -23,19 +23,44 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   render() {
     if (this.state.hasError) {
       return (
-        <main className="grid min-h-screen place-items-center bg-[#09090b] px-6 text-white">
-          <section role="alert" className="w-full max-w-md rounded-2xl border border-white/10 bg-[#18181b] p-6 text-center">
-            <h1 className="text-xl font-bold">MusicKK hit an unexpected error</h1>
-            <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-              Your saved library and offline files have not been intentionally cleared. Reload the app to try again.
+        <main className="grid min-h-screen place-items-center bg-[#090614] px-6 text-white">
+          <section
+            role="alert"
+            className="w-full max-w-md rounded-3xl border border-violet-400/20 bg-[#120b24]/90 p-7 text-center shadow-[0_0_60px_rgba(139,92,246,0.25)] backdrop-blur-xl"
+          >
+            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-violet-300/30 bg-[#8B5CF6]/20 text-[#A78BFA]">
+              <span className="text-2xl font-black">M</span>
+            </div>
+            <h1 className="text-2xl font-black tracking-tight text-white">
+              MusicKK hit an unexpected error
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-300">
+              A temporary issue occurred while rendering. You can reload the app, or reset cached local data if the issue persists.
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 rounded-full bg-[#1DB954] px-5 py-2.5 text-sm font-bold text-black"
-            >
-              Reload MusicKK
-            </button>
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="musickk-glow-btn rounded-full px-5 py-2.5 text-xs font-extrabold text-white transition active:scale-95"
+              >
+                Reload MusicKK
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.removeItem('harmonia_spotify_state_v2');
+                    localStorage.removeItem('musick_mood_setup_complete_v1');
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  window.location.reload();
+                }}
+                className="rounded-full border border-white/15 bg-white/10 px-5 py-2.5 text-xs font-bold text-zinc-300 transition hover:bg-white/20 hover:text-white active:scale-95"
+              >
+                Reset Cache &amp; Reload
+              </button>
+            </div>
           </section>
         </main>
       );

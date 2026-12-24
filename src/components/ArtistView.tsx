@@ -1,5 +1,4 @@
 import {
-  ArrowDown,
   BadgeCheck,
   Disc3,
   Heart,
@@ -29,11 +28,13 @@ import {
   sortArtistTracks,
   type ArtistSongSort,
 } from '../utils/artistProfile';
+import { getArtistInitials } from '../utils/artistSearch';
 import { loadArtistMoreSongs, loadArtistPageData } from '../utils/musicApi';
 import { isCollectionFullyDownloaded } from '../utils/offlineStore';
 import { formatPlayCount, formatTime, hasFullAudioStream } from '../utils/playerEngine';
+import { formatTrackTitle } from '../utils/trackMetadata';
 import { CoverImage } from './CoverImage';
-import { DownloadButton } from './DownloadButton';
+import { DownloadButton, DownloadGlyph } from './DownloadButton';
 import { TrackRow } from './TrackRow';
 
 interface ArtistViewProps {
@@ -300,7 +301,8 @@ export function ArtistView({
             <CoverImage
               src={artistImage}
               alt={artistName}
-              className="h-full w-full object-cover"
+              initials={getArtistInitials(artistName)}
+              className="h-full w-full object-cover text-3xl sm:text-4xl"
             />
           </div>
 
@@ -402,15 +404,15 @@ export function ArtistView({
               }
               className={`grid h-11 w-11 place-items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-45 ${
                 allDownloaded
-                  ? 'border-[#1DB954] bg-[#1DB954] text-black'
+                  ? 'border-violet-400/50 bg-[#8B5CF6]/20 text-[#8B5CF6]'
                   : 'border-white/15 text-zinc-200 hover:border-white hover:text-white'
               }`}
             >
-              {anyDownloading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ArrowDown className="h-4 w-4 stroke-[2.25]" />
-              )}
+              <DownloadGlyph
+                downloaded={allDownloaded}
+                downloading={anyDownloading}
+                className="h-[19px] w-[19px]"
+              />
             </button>
           )}
 
@@ -484,20 +486,21 @@ export function ArtistView({
                     >
                       <CoverImage
                         src={track.image}
-                        alt={track.name}
+                        alt={formatTrackTitle(track.name, track.artist, track.albumName)}
                         className="h-11 w-11 shrink-0 rounded object-cover"
                       />
                       <div className="min-w-0 flex-1">
                         <div
+                          title={track.name}
                           className={`truncate text-sm font-bold ${
-                            isCurrent ? 'text-[#62f58a]' : 'text-white'
+                            isCurrent ? 'text-[#A78BFA]' : 'text-white'
                           }`}
                         >
-                          {track.name}
+                          {formatTrackTitle(track.name, track.artist, track.albumName)}
                         </div>
                         <div className="truncate font-mono-num text-xs text-zinc-400">
                           {[
-                            track.albumName || 'Single',
+                            track.albumName ? formatTrackTitle(track.albumName) : 'Single',
                             plays ? `${plays} plays` : '',
                             track.sourceAvailability === 'preview' && !hasFullAudioStream(track)
                               ? 'Preview'
@@ -524,7 +527,7 @@ export function ArtistView({
                         onClick={() => onToggleLike(track)}
                         aria-label={isLiked ? `Unlike ${track.name}` : `Like ${track.name}`}
                         className={`grid h-8 w-8 place-items-center rounded-full transition hover:bg-white/10 ${
-                          isLiked ? 'text-[#1DB954]' : 'text-zinc-400 hover:text-white'
+                          isLiked ? 'text-[#A78BFA]' : 'text-zinc-400 hover:text-white'
                         }`}
                       >
                         <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
@@ -867,9 +870,10 @@ export function ArtistView({
               >
                 <div className="aspect-square overflow-hidden rounded-full bg-black shadow-md">
                   <CoverImage
-                    src={rel.image || artistImage}
+                    src={rel.image}
                     alt={rel.name}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    initials={getArtistInitials(rel.name)}
+                    className="h-full w-full object-cover text-2xl transition duration-300 group-hover:scale-105"
                   />
                 </div>
                 <div className="mt-3 truncate text-sm font-bold text-white">{rel.name}</div>

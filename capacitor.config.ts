@@ -7,6 +7,9 @@ const config: CapacitorConfig = {
   server: { androidScheme: 'https' },
   plugins: {
     CapacitorHttp: { enabled: true },
+    MediaSession: {
+      foregroundService: 'always',
+    },
     FirebaseAuthentication: {
       skipNativeAuth: true,
       providers: ['google.com'],

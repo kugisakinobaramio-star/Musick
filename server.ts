@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { isIP } from 'node:net';
 import { isPublicAddress } from './src/utils/networkSecurity.ts';
 import { fileURLToPath } from 'node:url';
+import { mountAiRoutes } from './server/aiRoutes.ts';
 import {
   decodeHtmlEntities,
   isPlausibleSongDuration,
@@ -345,7 +346,9 @@ function parseYouTubeSearchHtml(html: string, max = 12): ParsedVideoItem[] {
 }
 
 function isInstrumentalOrSpam(name: string, album = ''): boolean {
-  const hay = `${name} ${album}`.toLowerCase();
+  const rawHay = `${name} ${album}`;
+  if (/__+|\bfull\s+song\b/i.test(rawHay)) return true;
+  const hay = rawHay.toLowerCase();
   return [
     'instrumental',
     'karaoke',
@@ -358,9 +361,27 @@ function isInstrumentalOrSpam(name: string, album = ''): boolean {
   ].some((p) => hay.includes(p));
 }
 
+function isGenericEchoSpam(title: string, artist: string): boolean {
+  const rawTitle = String(title || '');
+  if (/__+|\bfull\s+song\b/i.test(rawTitle)) return true;
+  const cleanTitle = rawTitle.replace(/[_-]+/g, ' ').trim();
+  const cleanArtist = String(artist || '').replace(/[_-]+/g, ' ').trim();
+  if (!cleanTitle || !cleanArtist) return true;
+  if (
+    /\b(?:english|hindi|punjabi|tamil|telugu|korean|japanese)\s+(?:songs?|music|hits?|tracks?|beats?|pop\s+songs?|mix|playlist|collection|jukebox|special|summer|summers|winter|winters|spring|autumn|demo|girl|type\s+beat|beats?)\b/i.test(cleanTitle) ||
+    /\b(?:indie\s*pop|pop|rock|jazz|hip[\s-]*hop|lofi|lo[\s-]*fi|ambient|r&b|rnb|edm|acoustic)\s+(?:song|track|music|girl|swing|beat|vibe|tune|type|playlist)s?\b/i.test(cleanTitle) ||
+    /^(?:r&b|rnb|indie\s*pop|hip[\s-]*hop|electronic|alternative\s*rock|afrobeats|latin\s*pop|punjabi\s*pop|j[\s-]*pop|english\s*pop|english\s*songs?|hindi\s*songs?|punjabi\s*songs?)$/i.test(cleanTitle) ||
+    /\b(?:english|hindi|punjabi)\s+music\s+(?:channel|club|zone|hub|official)\b/i.test(cleanArtist)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function inferLanguage(text: string, hintLang?: string): 'Hindi' | 'Punjabi' | 'Haryanvi' | 'Marathi' | 'Bengali' | 'Tamil' | 'Telugu' | 'Kannada' | 'Malayalam' | 'Gujarati' | 'Bhojpuri' | 'Urdu' | 'English' | 'French' | 'Spanish' | 'Korean' | 'Japanese' | 'J-Pop' | 'Chinese' | 'Arabic' | 'Portuguese' | 'German' | 'Italian' | 'Turkish' | 'Thai' | 'Indonesian' | 'Other' {
-  const supported = new Set(['Hindi', 'Punjabi', 'Haryanvi', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Gujarati', 'Bhojpuri', 'Urdu', 'English', 'French', 'Spanish', 'Korean', 'Japanese', 'J-Pop', 'Chinese', 'Arabic', 'Portuguese', 'German', 'Italian', 'Turkish', 'Thai', 'Indonesian']);
-  if (hintLang && supported.has(hintLang)) return hintLang as ReturnType<typeof inferLanguage>;
+  const supported = new Set(['Hindi', 'Punjabi', 'Haryanvi', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Gujarati', 'Bhojpuri', 'Urdu', 'English', 'French', 'Spanish', 'Korean', 'Japanese', 'Chinese', 'Arabic', 'Portuguese', 'German', 'Italian', 'Turkish', 'Thai', 'Indonesian']);
+  const normalizedHint = hintLang === 'J-Pop' ? 'Japanese' : hintLang;
+  if (normalizedHint && supported.has(normalizedHint)) return normalizedHint as ReturnType<typeof inferLanguage>;
   if (/[\u0a00-\u0a7f]/.test(text)) return 'Punjabi';
   if (/[\u0980-\u09ff]/.test(text)) return 'Bengali';
   if (/[\u0b80-\u0bff]/.test(text)) return 'Tamil';
@@ -374,12 +395,24 @@ function inferLanguage(text: string, hintLang?: string): 'Hindi' | 'Punjabi' | '
   if (/[\u3040-\u30ff]/.test(text)) return 'Japanese';
   if (/[\u4e00-\u9fff]/.test(text)) return 'Chinese';
   const low = text.toLowerCase();
-  if (/arijit|pritam|bollywood|hindi|shreya|jubin|atif|sonu|badshah|kesariya|sachin-jigar|afusic/.test(low)) return 'Hindi';
-  if (/diljit|sidhu|punjabi|gurdas maan/.test(low)) return 'Punjabi';
-  if (/haryanvi|masoom sharma|gulzaar chhaniwala/.test(low)) return 'Haryanvi';
-  if (/marathi|ajay-atul/.test(low)) return 'Marathi';
-  if (/yoasobi|kenshi|yonezu|fujii kaze|hige|ado|lisa|aimyon|radwimps|j-pop|tokyo/.test(low)) return 'J-Pop';
-  return 'English';
+  if (/\barijit\b|\bpritam\b|\bbollywood\b|\bfilmi\b|\bhindi\b|\bshreya\b|\bjubin\b|\batif\b|\bsonu\b|\bbadshah\b|\bkesariya\b|sachin-jigar|\bafusic\b|anuv jain|paresh pahuja|aditya rikhari|darshan raval|armaan malik|prateek kuhad|\britviz\b|\bmithoon\b|irshad kamil|\bsachet\b|\bvishal\b|\bshekhar\b|faheem abdullah|accha insaan|\bsaawariya\b|\bchalisa\b|\bhanuman\b|\baarti\b|\bbhajan\b/.test(low)) return 'Hindi';
+  if (/\bdiljit\b|\bsidhu\b|\bpunjabi\b|gurdas maan|jass manak|ap dhillon|karan aujla|\bshubh\b|\bguri\b|nira ishq/.test(low)) return 'Punjabi';
+  if (/\bharyanvi\b|masoom sharma|gulzaar chhaniwala/.test(low)) return 'Haryanvi';
+  if (/\bmarathi\b|ajay-atul/.test(low)) return 'Marathi';
+  if (/\btamil\b|anirudh ravichander|sai abhyankkar|aasa kooda|\bkollywood\b|\byuvan\b/.test(low)) return 'Tamil';
+  if (/\btelugu\b|\btollywood\b|devi sri prasad|\bthaman\b/.test(low)) return 'Telugu';
+  if (/\bmalayalam\b|sushin shyam|vineeth sreenivasan/.test(low)) return 'Malayalam';
+  if (/\bkannada\b|\bsandalwood\b|charan raj/.test(low)) return 'Kannada';
+  if (/\bgujarati\b|sachin sanghvi|\bjigrra\b/.test(low)) return 'Gujarati';
+  if (/\bbengali\b|\bbangla\b|rupam islam|\bfossils\b|anupam roy/.test(low)) return 'Bengali';
+  if (/\bbhojpuri\b|pawan singh|khesari lal/.test(low)) return 'Bhojpuri';
+  if (/\byoasobi\b|\bkenshi\b|\byonezu\b|fujii kaze|\bhige\b|\bado\b|\blisa\b|\baimyon\b|\bradwimps\b|\bj-pop\b|\bjpop\b|\bjapanese\b|\btokyo\b/.test(low)) return 'Japanese';
+  if (/\bk-pop\b|\bkpop\b|\bkorean\b|\bbts\b|\bnewjeans\b|\bjungkook\b|\bblackpink\b|le sserafim|stray kids|\btwice\b/.test(low)) return 'Korean';
+  if (/\breggaeton\b|latin pop|bad bunny|rosalía|rosalia|karol g|\bshakira\b|j balvin/.test(low)) return 'Spanish';
+  if (/\bstromae\b|\bkavinsky\b|french pop|\bchanson\b|\bindila\b/.test(low)) return 'French';
+  if (/\bthe weeknd\b|\bdua lipa\b|\bfrank ocean\b|\bbillie eilish\b|\btaylor swift\b|\bglass animals\b|\bed sheeran\b|\bsam smith\b|\badele\b|\bsabrina carpenter\b|\bkendrick lamar\b|\bolivia dean\b|\bcoldplay\b|\barctic monkeys\b|\bcalvin harris\b/.test(low)) return 'English';
+  // Never assume unknown Latin-script tracks are English (prevents romanized Hindi/Punjabi/Tamil contamination).
+  return 'Other';
 }
 
 interface ItunesTrackRaw {
@@ -911,6 +944,10 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
       }
     }
     next();
+  });
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
   });
 
   app.get('/api/music/health', (_req, res) => {
@@ -2270,36 +2307,47 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
         ? (catalogueResult.value?.recordings || []) as MusicBrainzRecordingRaw[]
         : [];
 
-      const itunesTracks = itunesRaw
-        .map((item) => mapItunesTrack(item, country))
-        .filter(
-          (track) =>
-            !isInstrumentalOrSpam(track.name, track.albumName) &&
-            !isRemixOrKnockoff(track.name + ' ' + track.albumName, query, track.artist, query)
-        );
+      const isBareLanguageWord = /^(?:english|hindi|punjabi|haryanvi|marathi|bengali|tamil|telugu|kannada|malayalam|gujarati|bhojpuri|urdu|french|spanish|korean|japanese|chinese|arabic|portuguese|german|italian|turkish|thai|indonesian)$/i.test(query);
 
-      const deezerTracks = deezerRaw
-        .filter(
-          (item) =>
-            !isInstrumentalOrSpam(item.title || item.title_short || '', item.album?.title || '') &&
-            !isRemixOrKnockoff(
-              (item.title || item.title_short || '') + ' ' + (item.album?.title || ''),
-              query,
-              item.artist?.name || '',
-              query
+      const itunesTracks = isBareLanguageWord
+        ? []
+        : itunesRaw
+            .map((item) => mapItunesTrack(item, country))
+            .filter(
+              (track) =>
+                !isInstrumentalOrSpam(track.name, track.albumName) &&
+                !isGenericEchoSpam(track.name, track.artist) &&
+                !isRemixOrKnockoff(track.name + ' ' + track.albumName, query, track.artist, query)
+            );
+
+      const deezerTracks = isBareLanguageWord
+        ? []
+        : deezerRaw
+            .filter(
+              (item) =>
+                !isInstrumentalOrSpam(item.title || item.title_short || '', item.album?.title || '') &&
+                !isGenericEchoSpam(item.title || item.title_short || '', item.artist?.name || '') &&
+                !isRemixOrKnockoff(
+                  (item.title || item.title_short || '') + ' ' + (item.album?.title || ''),
+                  query,
+                  item.artist?.name || '',
+                  query
+                )
             )
-        )
-        .map((item) => mapDeezerTrack(item, country));
+            .map((item) => mapDeezerTrack(item, country));
 
-      const audiusTracks = audiusRaw
-        .filter((item) => (item.duration || 0) >= 75)
-        .map((item) => mapAudiusTrack(item, country))
-        .filter(
-          (track) =>
-            Boolean(track.image) &&
-            !isInstrumentalOrSpam(track.name, track.albumName) &&
-            !isRemixOrKnockoff(track.name + ' ' + track.albumName, query, track.artist, query)
-        );
+      const audiusTracks = isBareLanguageWord
+        ? []
+        : audiusRaw
+            .filter((item) => (item.duration || 0) >= 75)
+            .map((item) => mapAudiusTrack(item, country))
+            .filter(
+              (track) =>
+                Boolean(track.image) &&
+                !isInstrumentalOrSpam(track.name, track.albumName) &&
+                !isGenericEchoSpam(track.name, track.artist) &&
+                !isRemixOrKnockoff(track.name + ' ' + track.albumName, query, track.artist, query)
+            );
 
       const jamendoTracks = jamendoRaw
         .map((item): StoredTrack | null => {
@@ -2632,32 +2680,98 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
     }
 
     const country = region === 'JP' ? 'JP' : region === 'GB' ? 'GB' : region === 'US' ? 'US' : 'IN';
-    const genres = [
-      'indie pop', 'alternative rock', 'electronic', 'hip hop',
-      'R&B', 'jazz', 'folk', 'J-pop', 'Afrobeats', 'Latin pop',
-      'Punjabi pop', 'ambient'
-    ];
+    // Use artist/catalog anchors with explicit metadata languages instead of raw
+    // generic genre keywords (which cause title-echo junk like "Indie Pop Song").
+    const seedSets: Record<string, Array<{ term: string; lang: string }>> = {
+      IN: [
+        { term: 'Arijit Singh', lang: 'Hindi' },
+        { term: 'Anuv Jain', lang: 'Hindi' },
+        { term: 'Shreya Ghoshal', lang: 'Hindi' },
+        { term: 'Diljit Dosanjh', lang: 'Punjabi' },
+        { term: 'Karan Aujla', lang: 'Punjabi' },
+        { term: 'Anirudh Ravichander', lang: 'Tamil' },
+        { term: 'The Weeknd', lang: 'English' },
+        { term: 'Billie Eilish', lang: 'English' },
+        { term: 'Dua Lipa', lang: 'English' },
+        { term: 'YOASOBI', lang: 'Japanese' },
+        { term: 'NewJeans', lang: 'Korean' },
+        { term: 'Frank Ocean', lang: 'English' },
+      ],
+      JP: [
+        { term: 'YOASOBI', lang: 'Japanese' },
+        { term: 'Kenshi Yonezu', lang: 'Japanese' },
+        { term: 'Fujii Kaze', lang: 'Japanese' },
+        { term: 'Ado', lang: 'Japanese' },
+        { term: 'Official HIGE DANdism', lang: 'Japanese' },
+        { term: 'LiSA', lang: 'Japanese' },
+        { term: 'NewJeans', lang: 'Korean' },
+        { term: 'IU', lang: 'Korean' },
+        { term: 'The Weeknd', lang: 'English' },
+        { term: 'Billie Eilish', lang: 'English' },
+      ],
+      US: [
+        { term: 'The Weeknd', lang: 'English' },
+        { term: 'Billie Eilish', lang: 'English' },
+        { term: 'Frank Ocean', lang: 'English' },
+        { term: 'Glass Animals', lang: 'English' },
+        { term: 'Dua Lipa', lang: 'English' },
+        { term: 'Taylor Swift', lang: 'English' },
+        { term: 'Sabrina Carpenter', lang: 'English' },
+        { term: 'Kendrick Lamar', lang: 'English' },
+        { term: 'Bad Bunny', lang: 'Spanish' },
+        { term: 'YOASOBI', lang: 'Japanese' },
+        { term: 'NewJeans', lang: 'Korean' },
+        { term: 'Arijit Singh', lang: 'Hindi' },
+      ],
+      GB: [
+        { term: 'Dua Lipa', lang: 'English' },
+        { term: 'Olivia Dean', lang: 'English' },
+        { term: 'The Weeknd', lang: 'English' },
+        { term: 'Sam Smith', lang: 'English' },
+        { term: 'Fred again..', lang: 'English' },
+        { term: 'Adele', lang: 'English' },
+        { term: 'Frank Ocean', lang: 'English' },
+        { term: 'Glass Animals', lang: 'English' },
+        { term: 'Bad Bunny', lang: 'Spanish' },
+        { term: 'Diljit Dosanjh', lang: 'Punjabi' },
+      ],
+    };
+    const seeds = seedSets[country] || seedSets.IN;
+
+    const artistMatchesSeed = (artistName: string, seedTerm: string): boolean => {
+      const a = String(artistName || '').toLowerCase();
+      const s = seedTerm.toLowerCase().replace(/\.+$/, '').trim();
+      return Boolean(s && (a.includes(s) || s.includes(a)));
+    };
 
     try {
-      const settled = await Promise.allSettled(genres.flatMap((term) => [
+      const settled = await Promise.allSettled(seeds.flatMap(({ term, lang }) => [
         fetchWithTimeout(
-          `https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=12`,
+          `https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=10`,
           5000
         ).then((r) => r.ok ? r.json() : { data: [] })
           .then((json: { data?: DeezerTrackRaw[] }) =>
-            (json.data || []).map((item) => mapDeezerTrack(item, country))
+            (json.data || []).map((item) =>
+              mapDeezerTrack(item, country, artistMatchesSeed(item.artist?.name || '', term) ? lang : undefined)
+            )
               .filter((track) => Boolean(track.image) &&
+                artistMatchesSeed(track.artist, term) &&
                 !isInstrumentalOrSpam(track.name, track.albumName) &&
+                !isGenericEchoSpam(track.name, track.artist) &&
                 !isRemixOrKnockoff(track.name, '', track.artist, ''))
           ),
         fetchWithTimeout(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${country}&media=music&entity=song&limit=12`,
+          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${country}&media=music&entity=song&limit=10`,
           5000
         ).then((r) => r.ok ? r.json() : { results: [] })
           .then((json: { results?: ItunesTrackRaw[] }) =>
-            (json.results || []).map((item) => mapItunesTrack(item, country))
+            (json.results || []).map((item) =>
+              mapItunesTrack(item, country, artistMatchesSeed(item.artistName || '', term) ? lang : undefined)
+            )
               .filter((track) => Boolean(track.image) &&
+                artistMatchesSeed(track.artist, term) &&
                 !isInstrumentalOrSpam(track.name, track.albumName) &&
+                !isGenericEchoSpam(track.name, track.artist) &&
                 !isRemixOrKnockoff(track.name, '', track.artist, ''))
           )
       ]));
@@ -2846,6 +2960,7 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
             .filter(
               (t) =>
                 !isInstrumentalOrSpam(t.name, t.albumName) &&
+                !isGenericEchoSpam(t.name, t.artist) &&
                 !isRemixOrKnockoff(t.name, '', t.artist, '')
             );
 
@@ -2854,7 +2969,21 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
             try {
               const saavnNative = await fetchSaavnNativeSongs(artistName, page, limit, 2800);
               const saavnByKey = new Map<string, SaavnNormalizedSong>();
-              const normArtist = artistName.normalize('NFKC').toLowerCase().trim();
+              const normArtist = artistName
+                .replace(/\$/g, 's')
+                .normalize('NFKD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, '')
+                .trim();
+              const normArtistKey = (v: string) =>
+                v
+                  .replace(/\$/g, 's')
+                  .normalize('NFKD')
+                  .replace(/[\u0300-\u036f]/g, '')
+                  .toLowerCase()
+                  .replace(/[^\p{L}\p{N}]+/gu, '')
+                  .trim();
               const normTitle = (v: string) =>
                 v
                   .normalize('NFKC')
@@ -2863,9 +2992,12 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
                   .replace(/[^\p{L}\p{N}]+/gu, ' ')
                   .trim();
               for (const s of saavnNative) {
-                const sPrimary = s.artists.primary.map((a) => (a.name || '').normalize('NFKC').toLowerCase()).join(', ');
-                const sFeatured = s.artists.featured.map((a) => (a.name || '').normalize('NFKC').toLowerCase()).join(', ');
-                if (!sPrimary.includes(normArtist) && !sFeatured.includes(normArtist)) continue;
+                const primaryList = s.artists.primary.map((a) => normArtistKey(a.name || ''));
+                const featuredList = s.artists.featured.map((a) => normArtistKey(a.name || ''));
+                const matchedArtist = [...primaryList, ...featuredList].some(
+                  (entry) => entry && normArtist && (entry === normArtist || entry.includes(normArtist))
+                );
+                if (!matchedArtist) continue;
                 const k = normTitle(s.name);
                 if (k && !saavnByKey.has(k) && s.downloadUrl.length > 0) {
                   saavnByKey.set(k, s);
@@ -2913,12 +3045,23 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
 
           const mappedDzRelated = (dzRelatedJson?.data || [])
             .filter((rel) => rel.id && rel.name)
-            .map((rel) => ({
-              id: `dz-art:${rel.id}`,
-              name: decodeHtmlEntities(rel.name || 'Artist'),
-              subtitle: rel.nb_fan ? `${Math.round(rel.nb_fan / 1000)}K fans` : 'Artist',
-              image: rel.picture_big || rel.picture_medium || '',
-            }));
+            .map((rel) => {
+              const fans = Number(rel.nb_fan || 0);
+              const fanLabel =
+                fans >= 1_000_000
+                  ? `${(fans / 1_000_000).toFixed(1).replace(/\.0$/, '')}M fans`
+                  : fans >= 1_000
+                    ? `${Math.round(fans / 1_000)}K fans`
+                    : fans >= 20
+                      ? `${fans} fans`
+                      : 'Artist';
+              return {
+                id: `dz-art:${rel.id}`,
+                name: decodeHtmlEntities(rel.name || 'Artist'),
+                subtitle: fanLabel,
+                image: rel.picture_big || rel.picture_medium || '',
+              };
+            });
 
           const fanCount = typeof artistMeta?.nb_fan === 'number' ? artistMeta.nb_fan : undefined;
           res.json({
@@ -3184,6 +3327,8 @@ export async function createApp(options: { mode?: 'node-development' | 'node-pro
   app.post('/api/user/personalise', (_req, res) => {
     res.status(410).json({ ok: false, error: 'User data is stored locally in this browser.' });
   });
+
+  mountAiRoutes(app);
 
   if (mode === 'node-production') {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));

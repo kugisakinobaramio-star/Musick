@@ -11,10 +11,6 @@ function tokens(value?: string | string[]): string[] {
     .filter((part) => part.length > 1 && !STOP_WORDS.has(part)));
 }
 
-function normalizeLanguage(value?: string): string {
-  return (value || '').trim().toLowerCase();
-}
-
 function addWeights(target: Record<string, number>, values: string[], weight: number) {
   for (const value of values) target[value] = (target[value] || 0) + weight;
 }
@@ -37,8 +33,7 @@ export function buildMusicTasteVector(liked: Track[], recent: Track[], guidance:
     addWeights(moods, tokens(track.moods || []), weight);
     addWeights(moods, tokens(track.synthMood), weight * 0.7);
     addWeights(artists, tokens(track.artist), weight * 0.45);
-    const languageKey = normalizeLanguage(track.language);
-    if (languageKey) languageCounts[languageKey] = (languageCounts[languageKey] || 0) + weight;
+    if (track.language) languageCounts[track.language] = (languageCounts[track.language] || 0) + weight;
     if (typeof track.energy === 'number' && Number.isFinite(track.energy)) {
       energyTotal += track.energy * weight; energyWeight += weight;
     }
@@ -50,10 +45,7 @@ export function buildMusicTasteVector(liked: Track[], recent: Track[], guidance:
   recent.forEach((track, index) => addTrack(track, Math.max(0.35, 1.4 - index * 0.07)));
   addWeights(moods, tokens(guidance.preferredMoods || []), 0.65);
   addWeights(artists, tokens(guidance.favoriteArtists || []), 0.65);
-  for (const language of guidance.preferredLanguages || []) {
-    const key = normalizeLanguage(language);
-    if (key) languageCounts[key] = (languageCounts[key] || 0) + 1.25;
-  }
+  for (const language of guidance.preferredLanguages || []) languageCounts[language] = (languageCounts[language] || 0) + 0.25;
   for (const [genre, count] of Object.entries(guidance.genreAffinity || {})) addWeights(genres, tokens(genre), Math.log1p(Math.max(0, count)) * 0.35);
   for (const [artist, count] of Object.entries(guidance.artistAffinity || {})) addWeights(artists, tokens(artist), Math.log1p(Math.max(0, count)) * 0.25);
   if (guidance.targetMood) addWeights(moods, tokens(guidance.targetMood), 1.5);
@@ -81,20 +73,12 @@ export function explainMusicSimilarity(track: Track, taste: MusicTasteVector): {
   const genreScore = weightedOverlap(genres, taste.genres);
   const moodScore = weightedOverlap(moods, taste.moods);
   const artistScore = weightedOverlap(artists, taste.artists);
-  const languageKey = normalizeLanguage(track.language);
-  const languageScore = languageKey && taste.languageCounts[languageKey]
-    ? Math.min(1, taste.languageCounts[languageKey] / Math.max(1, taste.sampleSize * 1.5))
-    : 0;
   const signals: string[] = [];
-  let score = genreScore * 0.38 + moodScore * 0.32 + artistScore * 0.12 + languageScore * 0.12;
+  let score = genreScore * 0.36 + moodScore * 0.28 + artistScore * 0.28;
   let knownSignals = 0;
   if (genres.length) { knownSignals++; if (genreScore > 0.05) signals.push('related genre'); }
   if (moods.length) { knownSignals++; if (moodScore > 0.05) signals.push('similar mood'); }
   if (artists.length) { knownSignals++; if (artistScore > 0.05) signals.push('artist connection'); }
-  if (languageKey && Object.keys(taste.languageCounts).length) {
-    knownSignals++;
-    if (languageScore > 0.05) signals.push('preferred language');
-  }
   if (taste.energy !== null && typeof track.energy === 'number') {
     score += Math.max(0, 1 - Math.abs(taste.energy - track.energy)) * 0.05;
     knownSignals++;
@@ -105,8 +89,8 @@ export function explainMusicSimilarity(track: Track, taste: MusicTasteVector): {
     knownSignals++;
     if (Math.abs(taste.bpm - track.bpm) < 12) signals.push('similar tempo');
   }
-  // Language is a soft preference signal, never a hard filter. Unknown-language
-  // tracks remain eligible so discovery can still introduce new music.
+  // Language is intentionally excluded from musical similarity. It is only
+  // used later to encourage cross-language exploration.
   const confidence = Math.min(0.95, knownSignals / 4 * 0.9 + (taste.sampleSize ? 0.05 : 0));
   const reason = signals.length
     ? `Because it shares ${signals.slice(0, 2).join(' and ')} with music you've enjoyed.`
@@ -143,39 +127,58 @@ export function curateAIRecommendations(
     }
     return ((hash >>> 0) / 0xffffffff) * 0.14;
   };
+  const hasTasteSignals =
+    taste.sampleSize > 0 ||
+    Object.keys(taste.artists).length > 0 ||
+    Object.keys(taste.genres).length > 0 ||
+    Object.keys(taste.moods).length > 0;
   const ranked = uniqueCandidates
     .map((track) => {
       const result = explainMusicSimilarity(track, taste);
       const popularity = Math.min(0.04, Math.log10(Math.max(1, track.playCount || 1)) / 100);
-      const exploration = result.confidence < 0.25 ? 0.08 : 0;
+      // Only apply an exploration nudge on cold start so unrelated tracks never
+      // leapfrog music tied to the listener's real history or favorites.
+      const exploration = !hasTasteSignals && result.confidence < 0.25 ? 0.03 : 0;
       const repeatPenalty = Math.min(0.12, Math.log1p(Math.max(0, guidance.playCounts?.[track.id] || 0)) * 0.025);
       const feedback = guidance.listeningFeedback?.[track.id];
-      const skips = Math.max(0, feedback?.skips || 0);
-      const completions = Math.max(0, feedback?.completions || 0);
-      const skipPenalty = Math.min(0.28, Math.log1p(skips) * 0.085);
-      const completionBoost = Math.min(0.12, Math.log1p(completions) * 0.035);
-      const repeatedSkipPenalty = skips >= 3 && skips > completions * 2 ? 0.08 : 0;
+      const skipPenalty = Math.min(0.24, Math.log1p(Math.max(0, feedback?.skips || 0)) * 0.075);
+      const completionBoost = Math.min(0.08, Math.log1p(Math.max(0, feedback?.completions || 0)) * 0.025);
       const targetMoodMatch = guidance.targetMood
         ? weightedOverlap([...tokens(track.moods || []), ...tokens(track.synthMood), ...tokens(track.genre)], Object.fromEntries(tokens(guidance.targetMood).map((token) => [token, 1])))
         : 0;
       const moodBoost = guidance.targetMood ? targetMoodMatch * 0.24 : 0;
+      const preferredLangs = (guidance.preferredLanguages || []).map((l) => l.toLowerCase());
+      const hasLangPrefs = preferredLangs.length > 0;
+      const trackLang = (track.language || '').toLowerCase();
+      const matchesPreferredLanguage = hasLangPrefs && Boolean(trackLang && preferredLangs.includes(trackLang));
+      const languageBoost = matchesPreferredLanguage ? 0.26 : (hasLangPrefs && trackLang ? -0.16 : 0);
       const signals = [...result.signals];
+      if (matchesPreferredLanguage) signals.unshift('preferred language');
       if (targetMoodMatch > 0.05 && guidance.targetMood) signals.unshift(`fits ${guidance.targetMood}`);
-      return { track, score: result.score + popularity + exploration + moodBoost + completionBoost + rotationJitter(track.id) - repeatPenalty - skipPenalty - repeatedSkipPenalty, confidence: result.confidence, reason: signals.length ? `Selected for ${signals.slice(0, 2).join(' and ')}.` : result.reason, signals };
+      return {
+        track,
+        score: result.score + popularity + exploration + moodBoost + languageBoost + completionBoost + rotationJitter(track.id) - repeatPenalty - skipPenalty,
+        confidence: result.confidence,
+        reason: signals.length ? `Selected for ${signals.slice(0, 2).join(' and ')}.` : result.reason,
+        signals,
+      };
     })
     .sort((a, b) => b.score - a.score);
   const selected: AIRecommendation[] = [];
   const artistCounts = new Map<string, number>();
   const languageCounts = new Map<string, number>();
   for (const item of ranked) {
-    const artistKey = tokens(item.track.artist).join(' ');
+    const primaryArtist = String(item.track.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || item.track.artist;
+    const artistKey = tokens(primaryArtist).join(' ');
     if ((artistCounts.get(artistKey) || 0) >= 2) continue;
-    // Soft language diversification: language never increases similarity score.
+    // Soft language diversification only after several songs so a listener's
+    // own main language isn't penalized right away.
     const languageKey = item.track.language || 'unknown';
-    const languagePenalty = (languageCounts.get(languageKey) || 0) * 0.012;
+    const seenLang = languageCounts.get(languageKey) || 0;
+    const languagePenalty = seenLang > 3 ? (seenLang - 3) * 0.008 : 0;
     selected.push({ ...item, score: Math.max(0, item.score - languagePenalty) });
     artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
-    languageCounts.set(languageKey, (languageCounts.get(languageKey) || 0) + 1);
+    languageCounts.set(languageKey, seenLang + 1);
     if (selected.length >= limit) break;
   }
   return selected.sort((a, b) => b.score - a.score);

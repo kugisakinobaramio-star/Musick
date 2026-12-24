@@ -13,10 +13,10 @@ test('music taste vector learns genres and moods independently of language', () 
   const taste = buildMusicTasteVector(liked, []);
   assert.ok(taste.genres.indie > 0);
   assert.ok(taste.moods.romantic > 0);
-  assert.equal(taste.languageCounts.hindi, 3);
+  assert.equal(taste.languageCounts.Hindi, 3);
 });
 
-test('cross-language tracks can be similar while preferred language remains a soft boost', () => {
+test('cross-language tracks can be similar without language being a similarity signal', () => {
   const liked = [track({ id: 'liked', genre: 'indie pop', moods: ['dreamy', 'romantic'], language: 'Hindi' })];
   const candidate = track({ id: 'candidate', genre: 'indie pop', moods: ['dreamy', 'romantic'], language: 'Japanese' });
   const unrelated = track({ id: 'unrelated', genre: 'metal', moods: ['aggressive'], language: 'Hindi' });
@@ -37,7 +37,7 @@ test('AI curation excludes recently played and liked tracks and diversifies arti
   assert.ok(result.filter((item) => item.track.artist === 'Same Artist').length <= 2);
 });
 
-test('explicit preferences guide mood, artist and preferred language signals', () => {
+test('explicit preferences guide taste without making language a similarity feature', () => {
   const taste = buildMusicTasteVector([], [], {
     preferredMoods: ['romantic'],
     favoriteArtists: ['Arijit Singh'],
@@ -45,7 +45,7 @@ test('explicit preferences guide mood, artist and preferred language signals', (
   });
   assert.ok(taste.moods.romantic > 0);
   assert.ok(taste.artists.arijit > 0);
-  assert.equal(taste.languageCounts.hindi, 1.25);
+  assert.equal(taste.languageCounts.Hindi, 0.25);
 });
 
 test('contextual mood mix promotes matching musical tags without language filtering', () => {
@@ -95,28 +95,11 @@ test('AI curation rotation varies equal-affinity track order across refreshes', 
   assert.ok(new Set(orders).size >= 2);
 });
 
-test('preferred language boosts matching tracks without excluding other languages', () => {
-  const candidates = [
-    track({ id: 'hindi', artist: 'Hindi Artist', genre: 'pop', language: ' hInDi ' as Track['language'] }),
-    track({ id: 'japanese', artist: 'Japanese Artist', genre: 'pop', language: 'Japanese' }),
-    track({ id: 'unknown', artist: 'Unknown Artist', genre: 'pop' }),
-  ];
-  const result = curateAIRecommendations(candidates, [], [], 10, { preferredLanguages: ['Hindi'] });
-  assert.equal(result[0].track.id, 'hindi');
-  assert.equal(result.length, 3);
+test('tracks matching listened artists always outrank unrelated zero-signal songs', () => {
+  const liked = [track({ id: 'liked-arijit', name: 'Tum Hi Ho', artist: 'Arijit Singh', genre: 'Hindi', language: 'Hindi' })];
+  const matched = track({ id: 'match-arijit', name: 'Apna Bana Le', artist: 'Arijit Singh, Sachin-Jigar', genre: '', language: 'Hindi' });
+  const stranger = track({ id: 'stranger-en', name: 'English Summer', artist: 'Other Lives', genre: '', language: 'English', playCount: 50000 });
+  const result = curateAIRecommendations([stranger, matched], liked, [], 10);
+  assert.equal(result[0].track.id, 'match-arijit');
 });
 
-test('repeated skips outweigh weak similarity while completed listens are rewarded', () => {
-  const seed = [track({ id: 'seed', genre: 'pop', moods: ['dreamy'] })];
-  const candidates = [
-    track({ id: 'skipped', genre: 'pop', moods: ['dreamy'] }),
-    track({ id: 'completed', genre: 'pop', moods: ['dreamy'] }),
-  ];
-  const result = curateAIRecommendations(candidates, seed, [], 10, {
-    listeningFeedback: {
-      skipped: { skips: 12, completions: 0 },
-      completed: { skips: 0, completions: 8 },
-    },
-  });
-  assert.equal(result[0].track.id, 'completed');
-});

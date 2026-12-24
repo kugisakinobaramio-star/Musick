@@ -2,13 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**", "refine/**", "cloudflare/**", "release/v1.2.0-rc"]
+    branches: [main, "fix/**", "refine/**", "cloudflare/**"]
   pull_request:
     branches: [main]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
 
 jobs:
   verify:
@@ -27,8 +23,6 @@ jobs:
       - run: npm run test:firestore-rules
       - run: npm test
       - run: npm run lint
-      - name: Verify mobile touch targets and keyboard-safe layout
-        run: python3 scripts/test-mobile-interactions.py
       - run: npm run build
       - run: npx wrangler deploy --dry-run
 

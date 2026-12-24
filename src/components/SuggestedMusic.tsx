@@ -2,6 +2,7 @@ import { ListPlus, Plus, Sparkles } from 'lucide-react';
 import { useMemo } from 'react';
 import type { Track } from '../types/music';
 import { rankSuggestedMusic } from '../utils/suggestedMusic';
+import { formatTrackArtist, formatTrackTitle } from '../utils/trackMetadata';
 import { CoverImage } from './CoverImage';
 
 interface SuggestedMusicProps {
@@ -34,23 +35,27 @@ export function SuggestedMusic({ title, description, sourceTracks, candidates, o
         </p>
       ) : (
         <div className="flex snap-x gap-3 overflow-x-auto pb-2">
-          {suggestions.map((track) => (
+          {suggestions.map((track) => {
+            const displayTitle = formatTrackTitle(track.name, track.artist, track.albumName);
+            const displayArtist = formatTrackArtist(track.artist);
+            return (
             <article key={track.id} className="w-36 shrink-0 snap-start rounded-lg bg-white/[0.04] p-2 transition-colors hover:bg-white/[0.08] sm:w-40">
-              <button type="button" onClick={() => onPlay(track)} className="group block w-full text-left" aria-label={`Play suggested track ${track.name} by ${track.artist}`}>
+              <button type="button" onClick={() => onPlay(track)} className="group block w-full text-left" aria-label={`Play suggested track ${displayTitle} by ${displayArtist}`}>
                 <div className="relative overflow-hidden rounded-md">
-                  <CoverImage src={track.image} alt={track.name} className="aspect-square w-full object-cover transition-transform group-hover:scale-105" />
-                  <span className="absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full bg-[#1DB954] text-black shadow-lg"><span className="text-sm">▶</span></span>
+                  <CoverImage src={track.image} alt={displayTitle} className="aspect-square w-full object-cover transition-transform group-hover:scale-105" />
+                  <span className="musickk-glow-btn absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full shadow-lg"><span className="text-sm">▶</span></span>
                 </div>
-                <div className="mt-2 truncate text-xs font-bold text-white">{track.name}</div>
-                <div className="truncate text-[11px] text-zinc-400">{track.artist}</div>
-                <div className="mt-1 truncate text-[10px] text-[#86dba4]">{track.language || track.genre || 'Similar sound'}</div>
+                <div className="mt-2 truncate text-xs font-bold text-white" title={track.name}>{displayTitle}</div>
+                <div className="truncate text-[11px] text-zinc-400" title={track.artist}>{displayArtist}</div>
+                <div className="mt-1 truncate text-[10px] text-[#DDD6FE]">{track.language || track.genre || 'Similar sound'}</div>
               </button>
               <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-1.5">
                 <button type="button" onClick={() => onEnqueue(track)} aria-label={`Add ${track.name} to queue`} title="Add to queue" className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"><ListPlus className="h-3.5 w-3.5" /></button>
                 <button type="button" onClick={() => onAddToPlaylist(track)} aria-label={`Add ${track.name} to playlist`} title="Add to playlist" className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"><Plus className="h-3.5 w-3.5" /></button>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

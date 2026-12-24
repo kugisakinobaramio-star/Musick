@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/v1.2.0-rc']
     tags: ['android-v*']
   pull_request:
     branches: [main]
@@ -80,11 +80,11 @@ jobs:
 
       # Pull requests and ordinary branch builds remain debug-only.
       - name: Build installable debug APK
-        if: "!startsWith(github.ref, 'refs/tags/android-v')"
+        if: "!startsWith(github.ref, 'refs/tags/android-v') && github.ref != 'refs/heads/release/v1.2.0-rc'"
         run: cd android && ./gradlew --no-daemon assembleDebug
 
       - name: Upload debug APK for CI testing
-        if: "!startsWith(github.ref, 'refs/tags/android-v')"
+        if: "!startsWith(github.ref, 'refs/tags/android-v') && github.ref != 'refs/heads/release/v1.2.0-rc'"
         uses: actions/upload-artifact@v4
         with:
           name: harmonia-android-debug
@@ -95,7 +95,7 @@ jobs:
       # A version tag is the only route to a public, stable APK release.
       # Configure all four ANDROID_* repository secrets before creating a tag.
       - name: Validate release signing secrets
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || github.ref == 'refs/heads/release/v1.2.0-rc'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -108,7 +108,7 @@ jobs:
           test -n "$ANDROID_KEY_PASSWORD" || (echo "::error::Missing ANDROID_KEY_PASSWORD repository secret" && exit 1)
 
       - name: Prepare release signing
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || github.ref == 'refs/heads/release/v1.2.0-rc'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -116,7 +116,11 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/harmonia-release.jks"
           chmod 600 "$RUNNER_TEMP/harmonia-release.jks"
-          VERSION_NAME="${GITHUB_REF_NAME#android-v}"
+          if [[ "$GITHUB_REF" == "refs/heads/release/v1.2.0-rc" ]]; then
+            VERSION_NAME="1.2.0"
+          else
+            VERSION_NAME="${GITHUB_REF_NAME#android-v}"
+          fi
           if ! [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Stable releases require a tag like android-v1.2.3"
             exit 1
@@ -127,7 +131,7 @@ jobs:
           echo "HARMONIA_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - name: Configure Android release signing and version
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || github.ref == 'refs/heads/release/v1.2.0-rc'
         env:
           ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -138,7 +142,7 @@ jobs:
         run: python3 scripts/configure-android-release.py
 
       - name: Build signed release APK
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || github.ref == 'refs/heads/release/v1.2.0-rc'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -146,7 +150,7 @@ jobs:
         run: cd android && ./gradlew --no-daemon assembleRelease
 
       - name: Verify release APK signature
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || github.ref == 'refs/heads/release/v1.2.0-rc'
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
@@ -156,8 +160,19 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
 
+      # The release candidate branch produces a signed release APK artifact,
+      # without publishing a stable GitHub release before final approval.
+      - name: Upload signed release APK candidate
+        if: github.ref == 'refs/heads/release/v1.2.0-rc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: musick-android-v1.2.0-release-candidate
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish stable GitHub release
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || github.ref == 'refs/heads/release/v1.2.0-rc'
         uses: softprops/action-gh-release@v2
         with:
           name: MusicKK v${{ env.HARMONIA_VERSION_NAME }}

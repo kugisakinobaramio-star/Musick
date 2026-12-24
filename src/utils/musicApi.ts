@@ -221,26 +221,50 @@ function searchTextTokens(value: string): string[] {
   return value
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
     .trim()
-    .split(/\s+/)
-    .filter((token) => token.length > 1 || /[^\x00-\x7f]/.test(token));
+    .split(/\\s+/)
+    .filter((token) => token.length > 1 || /[^\\x00-\\x7f]/.test(token));
 }
 
-function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
-  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) {
-    return true;
+function editDistanceWithinOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
   }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
+export function areSearchTokensSimilar(a: string, b: string): boolean {
+  const left = searchTextTokens(a);
+  const right = searchTextTokens(b);
+  if (left.length !== 1 || right.length !== 1) return left.join(' ') === right.join(' ');
+  return editDistanceWithinOne(left[0], right[0]);
+}
+
+export function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
+  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) return true;
   const q = searchTextTokens(query);
   if (!q.length) return true;
-  const title = new Set(searchTextTokens(track.name));
-  const artist = new Set(searchTextTokens(track.artist));
-  const album = new Set(searchTextTokens(track.albumName));
-  const hits = q.filter((token) => title.has(token)).length + q.filter((token) => artist.has(token)).length + q.filter((token) => album.has(token)).length * 0.35;
-  const exactTitle = searchTextTokens(track.name).join(' ') === q.join(' ');
-  const exactArtist = searchTextTokens(track.artist).join(' ') === q.join(' ');
-  return exactTitle || exactArtist || hits / q.length >= 0.5;
+  const title = searchTextTokens(track.name);
+  const artist = searchTextTokens(track.artist);
+  const album = searchTextTokens(track.albumName);
+  const matches = (token: string, candidates: string[]) =>
+    candidates.some((candidate) => token === candidate || editDistanceWithinOne(token, candidate));
+  const hits = q.filter((token) => matches(token, title)).length
+    + q.filter((token) => matches(token, artist)).length
+    + q.filter((token) => matches(token, album)).length * 0.35;
+  return title.join(' ') === q.join(' ') || artist.join(' ') === q.join(' ') || hits / q.length >= 0.5;
 }
 
 function scoreSearchCandidate(track: Track, query: string): number {

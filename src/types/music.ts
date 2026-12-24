@@ -1,4 +1,4 @@
-export type ViewName = 'home' | 'discover' | 'search' | 'library' | 'downloads' | 'lyrics' | 'collection' | 'artist';
+export type ViewName = 'home' | 'discover' | 'search' | 'library' | 'downloads' | 'lyrics' | 'collection' | 'artist' | 'profile' | 'settings' | 'personalise';
 export type SearchTab = 'songs' | 'albums' | 'playlists' | 'artists' | 'videos';
 export type AudioQuality = '320kbps' | '160kbps' | '96kbps' | 'auto';
 export type RepeatMode = 0 | 1 | 2; // 0 = off, 1 = all, 2 = one
@@ -53,6 +53,8 @@ export interface Track {
   lyrics?: LyricLine[];
   youtubeId?: string;
   youtubeAlternates?: string[];
+  /** Short AI-generated reason explaining why this track matched the listener's prompt or taste. */
+  aiReason?: string;
 }
 
 export interface AlbumSummary {

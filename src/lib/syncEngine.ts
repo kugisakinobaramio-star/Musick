@@ -672,82 +672,58 @@ export function mergeMusicSnapshots(
     playedTracks[id] = withoutTransientTrackFields(t);
   }
 
-  const localTasteReset = Boolean(local.tasteResetActive);
-  const cloudTasteReset = Boolean(cloudSnap.tasteResetActive);
-  // A reset is a tombstone, not an ordinary preference update. It must win
-  // over a newer stale snapshot from another device until both sides carry it.
-  const tasteResetActive = localTasteReset || cloudTasteReset;
-  const preferResetCloud = cloudTasteReset && (!localTasteReset || preferCloudScalar);
-  const preferProfileCloud = tasteResetActive ? preferResetCloud : preferCloudScalar;
+  const tasteResetActive = preferCloudScalar
+    ? Boolean(cloudSnap.tasteResetActive)
+    : Boolean(local.tasteResetActive);
 
-  const displayNameCandidate = tasteResetActive
-    ? (preferResetCloud ? (cloudSnap.displayName || 'Listener') : (local.displayName || 'Listener'))
-    : preferCloudScalar
-      ? (cloudSnap.displayName && cloudSnap.displayName !== 'Listener'
-          ? cloudSnap.displayName
-          : local.displayName || 'Listener')
-      : (local.displayName && local.displayName !== 'Listener'
-          ? local.displayName
-          : cloudSnap.displayName || 'Listener');
+  const displayNameCandidate = preferCloudScalar
+    ? (cloudSnap.displayName && cloudSnap.displayName !== 'Listener'
+        ? cloudSnap.displayName
+        : local.displayName || 'Listener')
+    : (local.displayName && local.displayName !== 'Listener'
+        ? local.displayName
+        : cloudSnap.displayName || 'Listener');
 
   return normalizeSnapshotForStorage({
     schemaVersion: SCHEMA_VERSION,
     updatedAtMs: nowMs,
     displayName: displayNameCandidate,
-    region: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.region || 'IN') : (local.region || 'IN'))
-      : (preferCloudScalar ? (cloudSnap.region || local.region || 'IN') : (local.region || cloudSnap.region || 'IN')),
-    // A deliberate taste reset is a profile tombstone: do not union old cloud
-    // preferences back into the freshly-cleared profile on the next sync.
-    preferredLanguages: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.preferredLanguages || []) : (local.preferredLanguages || []))
-      : mergeStringArraysUnique(
-          preferProfileCloud ? cloudSnap.preferredLanguages : local.preferredLanguages,
-          preferProfileCloud ? local.preferredLanguages : cloudSnap.preferredLanguages
-        ),
-    favoriteArtists: (tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.favoriteArtists || []) : (local.favoriteArtists || []))
-      : mergeStringArraysUnique(
-          preferProfileCloud ? cloudSnap.favoriteArtists : local.favoriteArtists,
-          preferProfileCloud ? local.favoriteArtists : cloudSnap.favoriteArtists
-        )).slice(0, 50),
-    preferredMoods: (tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.preferredMoods || []) : (local.preferredMoods || []))
-      : mergeStringArraysUnique(
-          preferProfileCloud ? cloudSnap.preferredMoods : local.preferredMoods,
-          preferProfileCloud ? local.preferredMoods : cloudSnap.preferredMoods
-        )).slice(0, 20),
-    prioritizeLyrics: tasteResetActive
-      ? (preferResetCloud
-          ? (typeof cloudSnap.prioritizeLyrics === 'boolean' ? cloudSnap.prioritizeLyrics : true)
-          : (typeof local.prioritizeLyrics === 'boolean' ? local.prioritizeLyrics : true))
-      : (preferCloudScalar
-          ? (typeof cloudSnap.prioritizeLyrics === 'boolean' ? cloudSnap.prioritizeLyrics : Boolean(local.prioritizeLyrics ?? true))
-          : (typeof local.prioritizeLyrics === 'boolean' ? local.prioritizeLyrics : Boolean(cloudSnap.prioritizeLyrics ?? true))),
+    region: preferCloudScalar ? (cloudSnap.region || local.region || 'IN') : (local.region || cloudSnap.region || 'IN'),
+    preferredLanguages: mergeStringArraysUnique(
+      preferCloudScalar ? cloudSnap.preferredLanguages : local.preferredLanguages,
+      preferCloudScalar ? local.preferredLanguages : cloudSnap.preferredLanguages
+    ),
+    favoriteArtists: mergeStringArraysUnique(
+      preferCloudScalar ? cloudSnap.favoriteArtists : local.favoriteArtists,
+      preferCloudScalar ? local.favoriteArtists : cloudSnap.favoriteArtists
+    ).slice(0, 50),
+    preferredMoods: mergeStringArraysUnique(
+      preferCloudScalar ? cloudSnap.preferredMoods : local.preferredMoods,
+      preferCloudScalar ? local.preferredMoods : cloudSnap.preferredMoods
+    ).slice(0, 20),
+    prioritizeLyrics: preferCloudScalar
+      ? (typeof cloudSnap.prioritizeLyrics === 'boolean' ? cloudSnap.prioritizeLyrics : Boolean(local.prioritizeLyrics ?? true))
+      : (typeof local.prioritizeLyrics === 'boolean' ? local.prioritizeLyrics : Boolean(cloudSnap.prioritizeLyrics ?? true)),
     likedMap,
     likedTimestamps,
     playlists: mergedPlaylists,
     playlistUpdatedAtMs,
     recentlyPlayed,
     artistAffinity: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.artistAffinity || {}) : (local.artistAffinity || {}))
+      ? (preferCloudScalar ? (cloudSnap.artistAffinity || {}) : (local.artistAffinity || {}))
       : mergeNumberMapsMax(local.artistAffinity, cloudSnap.artistAffinity),
     languageAffinity: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.languageAffinity || {}) : (local.languageAffinity || {}))
+      ? (preferCloudScalar ? (cloudSnap.languageAffinity || {}) : (local.languageAffinity || {}))
       : mergeNumberMapsMax(local.languageAffinity, cloudSnap.languageAffinity),
     genreAffinity: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.genreAffinity || {}) : (local.genreAffinity || {}))
+      ? (preferCloudScalar ? (cloudSnap.genreAffinity || {}) : (local.genreAffinity || {}))
       : mergeNumberMapsMax(local.genreAffinity, cloudSnap.genreAffinity),
-    playCounts: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.playCounts || {}) : (local.playCounts || {}))
-      : playCounts,
-    listeningFeedback: tasteResetActive
-      ? (preferResetCloud ? (cloudSnap.listeningFeedback || {}) : (local.listeningFeedback || {}))
-      : listeningFeedback,
+    playCounts,
+    listeningFeedback,
     playedTracks,
     tasteResetActive,
-    tasteLikedMap: preferResetCloud ? (cloudSnap.tasteLikedMap || {}) : (local.tasteLikedMap || {}),
-    tasteRecentTracks: preferResetCloud ? (cloudSnap.tasteRecentTracks || []) : (local.tasteRecentTracks || []),
+    tasteLikedMap: preferCloudScalar ? (cloudSnap.tasteLikedMap || {}) : (local.tasteLikedMap || {}),
+    tasteRecentTracks: preferCloudScalar ? (cloudSnap.tasteRecentTracks || []) : (local.tasteRecentTracks || []),
     volume: preferCloudScalar ? (cloudSnap.volume ?? local.volume ?? 85) : (local.volume ?? cloudSnap.volume ?? 85),
     quality: preferCloudScalar ? (cloudSnap.quality || local.quality || '320kbps') : (local.quality || cloudSnap.quality || '320kbps'),
     eqPreset: preferCloudScalar ? (cloudSnap.eqPreset || local.eqPreset || 'flat') : (local.eqPreset || cloudSnap.eqPreset || 'flat'),
@@ -830,25 +806,10 @@ export function enqueueSyncTask(
 
 export function markSyncSuccess(
   uid: string,
-  storage: StorageLike | null = getDefaultStorage(),
-  completedTask?: SyncQueueItem | null
+  storage: StorageLike | null = getDefaultStorage()
 ): void {
   if (!uid || !storage) return;
   try {
-    // A sync may finish after a newer local change has been queued. Only clear
-    // the exact task represented by the uploaded snapshot, never newer work.
-    if (completedTask !== undefined) {
-      const current = getSyncQueue(uid, storage)[0];
-      if (completedTask === null) {
-        if (current) return;
-      } else if (
-        !current ||
-        current.id !== completedTask.id ||
-        current.updatedAtMs !== completedTask.updatedAtMs
-      ) {
-        return;
-      }
-    }
     storage.removeItem(`${SYNC_QUEUE_PREFIX}${uid}`);
   } catch {
     // Ignore storage errors

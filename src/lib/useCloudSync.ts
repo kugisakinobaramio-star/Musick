@@ -3,6 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth, completeRedirectSignIn, logOut } from './firebase';
 import { isNetworkOrOfflineError, toFriendlySyncError } from './firebaseErrors';
 import {
+  clearAllAppStorage,
+  hasPendingCloudReset,
+  setPendingCloudReset,
+} from '../utils/appReset';
+import {
   fetchCloudSnapshot,
   pushCloudSnapshot,
   type CloudReadMetadata,
@@ -133,9 +138,6 @@ export function useCloudSync({
       return;
     }
 
-    // Remember which durable queue revision this upload is satisfying.
-    // Newer edits queued during the network request must survive its success.
-    const completedTask = getSyncQueue(uid)[0] || null;
     syncingRef.current = true;
     setSyncState('syncing');
     setSyncError('');
@@ -147,13 +149,17 @@ export function useCloudSync({
       // Stop if the listener changed accounts while the cloud read was in flight.
       if (auth.currentUser?.uid !== uid) return;
 
-      // Reconcile against the latest remote state before writing. This prevents
-      // a stale device snapshot from deleting another device's newly added data.
-      const reconciledSnap = latestCloud.exists
-        ? mergeMusicSnapshots(currentSnap, latestCloud.snapshot, { mode: 'merge' })
-        : currentSnap;
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      const pendingReset = hasPendingCloudReset(storage, uid);
+
+      // Reconcile against the latest remote state before writing, unless the listener
+      // explicitly triggered a full reset that must wipe old cloud collections cleanly.
+      const reconciledSnap =
+        latestCloud.exists && !pendingReset
+          ? mergeMusicSnapshots(currentSnap, latestCloud.snapshot, { mode: 'merge' })
+          : currentSnap;
       saveAccountCache(uid, reconciledSnap);
-      if (auth.currentUser?.uid === uid && latestCloud.exists) {
+      if (auth.currentUser?.uid === uid && latestCloud.exists && !pendingReset) {
         applyWithHydrationGuard(reconciledSnap);
       }
 
@@ -170,19 +176,14 @@ export function useCloudSync({
             }
           : undefined
       );
-      // The upload belongs to uid even if the user switches accounts while
-      // it is in flight. Clear only its completed queue revision, then leave
-      // the newly active account's UI and metadata untouched.
-      if (auth.currentUser?.uid !== uid) {
-        markSyncSuccess(uid, undefined, completedTask);
-        return;
+      if (pendingReset) {
+        setPendingCloudReset(storage, uid, false);
       }
       cloudMetaRef.current = updatedMeta;
-      markSyncSuccess(uid, undefined, completedTask);
-      const remainingQueueCount = getSyncQueue(uid).length;
-      setPendingQueueCount(remainingQueueCount);
+      markSyncSuccess(uid);
+      setPendingQueueCount(0);
       setLastSyncedAtMs(Date.now());
-      setSyncState(remainingQueueCount > 0 ? 'idle' : 'synced');
+      setSyncState('synced');
       setSyncError('');
       if (forceManual) {
         onToastRef.current('Library & taste synced to cloud.');
@@ -190,9 +191,6 @@ export function useCloudSync({
     } catch (err) {
       const msg = toFriendlySyncError(err);
       markSyncFailure(uid, msg);
-      // Keep the retry attached to its original account, but never surface an
-      // old account's sync failure in the UI after the user has switched.
-      if (auth.currentUser?.uid !== uid) return;
       setPendingQueueCount(getSyncQueue(uid).length);
       setSyncError(msg);
       setSyncState(isNetworkOrOfflineError(err) ? 'offline' : 'error');
@@ -248,33 +246,6 @@ export function useCloudSync({
       window.removeEventListener('offline', handleOffline);
     };
   }, [flushSyncQueue]);
-
-  // WebView timers can be suspended while Android is backgrounded. Flush
-  // durable queued work immediately when the app becomes visible again.
-  useEffect(() => {
-    const flushWhenVisible = () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      const currentUser = auth.currentUser;
-      if (
-        !currentUser ||
-        (typeof navigator !== 'undefined' && !navigator.onLine) ||
-        !hasCompletedMigration(currentUser.uid) ||
-        !hasDueSyncTask(currentUser.uid) ||
-        syncingRef.current ||
-        migrationPrompt
-      ) return;
-      void flushSyncQueue(currentUser.uid, false);
-    };
-
-    window.addEventListener('focus', flushWhenVisible);
-    window.addEventListener('pageshow', flushWhenVisible);
-    document.addEventListener('visibilitychange', flushWhenVisible);
-    return () => {
-      window.removeEventListener('focus', flushWhenVisible);
-      window.removeEventListener('pageshow', flushWhenVisible);
-      document.removeEventListener('visibilitychange', flushWhenVisible);
-    };
-  }, [flushSyncQueue, migrationPrompt]);
 
   // Periodic retry loop for due sync tasks
   useEffect(() => {
@@ -541,6 +512,46 @@ export function useCloudSync({
     [applyWithHydrationGuard, flushSyncQueue, refreshBackups, user]
   );
 
+  const resetEverything = useCallback(async () => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    clearAllAppStorage(storage);
+
+    const emptySnap = createEmptySnapshot();
+    cloudMetaRef.current = undefined;
+    setMigrationPrompt(null);
+    setBackups([]);
+    setSyncError('');
+    setLastSyncedAtMs(null);
+    applyWithHydrationGuard(emptySnap);
+
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setPendingQueueCount(0);
+      setSyncState('guest');
+      return;
+    }
+
+    const uid = currentUser.uid;
+    activeUidRef.current = uid;
+    setLastActiveUid(uid);
+    markMigrationCompleted(uid);
+    saveAccountCache(uid, emptySnap);
+    setPendingCloudReset(storage, uid, true);
+    enqueueSyncTask(uid, 'full-reset');
+    setPendingQueueCount(getSyncQueue(uid).length);
+
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await flushSyncQueue(uid, false);
+    } else {
+      setSyncState('offline');
+    }
+  }, [applyWithHydrationGuard, flushSyncQueue]);
+
   return {
     user,
     isOnline,
@@ -555,6 +566,7 @@ export function useCloudSync({
     resolveMigration,
     createManualBackup,
     restoreBackup: handleRestoreBackup,
+    resetEverything,
     openMigrationPreviewIfPending: () => {
       // Keeps UI helper explicit if dismissed/reopened
       if (migrationPrompt) setMigrationPrompt({ ...migrationPrompt });

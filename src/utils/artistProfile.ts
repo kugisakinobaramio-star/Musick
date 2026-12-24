@@ -14,11 +14,32 @@ export type ArtistSongSort = 'popular' | 'newest' | 'title' | 'duration';
 
 export function normalizeArtistNameKey(name: string): string {
   return String(name || '')
+    .replace(/\$/g, 's')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+}
+
+export function normalizeArtistCompactKey(name: string): string {
+  const key = normalizeArtistNameKey(name);
+  if (!key) return '';
+  const withoutLeadingThe = key.startsWith('the ') && key.length > 4 ? key.slice(4).trim() : key;
+  return withoutLeadingThe.replace(/\s+/g, '');
+}
+
+export function areArtistNamesEquivalent(a: string, b: string): boolean {
+  const keyA = normalizeArtistNameKey(a);
+  const keyB = normalizeArtistNameKey(b);
+  if (!keyA || !keyB) return false;
+  if (keyA === keyB) return true;
+  const stripTheA = keyA.startsWith('the ') && keyA.length > 4 ? keyA.slice(4).trim() : keyA;
+  const stripTheB = keyB.startsWith('the ') && keyB.length > 4 ? keyB.slice(4).trim() : keyB;
+  if (stripTheA === stripTheB) return true;
+  const compactA = stripTheA.replace(/\s+/g, '');
+  const compactB = stripTheB.replace(/\s+/g, '');
+  return compactA.length >= 3 && compactA === compactB;
 }
 
 function normalizeTrackTitleKey(name: string): string {
@@ -52,15 +73,14 @@ export function doesTrackBelongToArtist(
 ): boolean {
   const target = normalizeArtistNameKey(artistName);
   if (!target) return true;
-  const credits = extractAllArtistCredits(track.artist).map(normalizeArtistNameKey);
-  if (credits.some((c) => c === target)) return true;
-  const fullArtist = normalizeArtistNameKey(track.artist);
-  if (fullArtist === target) return true;
-  // Handle single-artist credits or multi-word names appearing cleanly as credit substrings
+  if (areArtistNamesEquivalent(track.artist, artistName)) return true;
+  const rawCredits = extractAllArtistCredits(track.artist);
+  if (rawCredits.some((c) => areArtistNamesEquivalent(c, artistName))) return true;
+  // Handle multi-word artist names appearing cleanly within a credit
   const targetTokens = target.split(' ').filter(Boolean);
   if (targetTokens.length === 0) return true;
-  return credits.some((credit) => {
-    const creditTokens = credit.split(' ').filter(Boolean);
+  return rawCredits.some((credit) => {
+    const creditTokens = normalizeArtistNameKey(credit).split(' ').filter(Boolean);
     return (
       targetTokens.length >= 2 &&
       targetTokens.every((tok) => creditTokens.includes(tok))

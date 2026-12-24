@@ -221,11 +221,11 @@ function searchTextTokens(value: string): string[] {
   return value
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
-    .split(/\\s+/)
-    .filter((token) => token.length > 1 || /[^\\x00-\\x7f]/.test(token));
+    .split(/\s+/)
+    .filter((token) => token.length > 1 || /[^\x00-\x7f]/.test(token));
 }
 
 function editDistanceWithinOne(a: string, b: string): boolean {
@@ -253,18 +253,20 @@ export function areSearchTokensSimilar(a: string, b: string): boolean {
 }
 
 export function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
-  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) return true;
   const q = searchTextTokens(query);
-  if (!q.length) return true;
+  if (!q.length) return false;
+  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) return true;
   const title = searchTextTokens(track.name);
   const artist = searchTextTokens(track.artist);
   const album = searchTextTokens(track.albumName);
   const matches = (token: string, candidates: string[]) =>
     candidates.some((candidate) => token === candidate || editDistanceWithinOne(token, candidate));
-  const hits = q.filter((token) => matches(token, title)).length
-    + q.filter((token) => matches(token, artist)).length
-    + q.filter((token) => matches(token, album)).length * 0.35;
-  return title.join(' ') === q.join(' ') || artist.join(' ') === q.join(' ') || hits / q.length >= 0.5;
+  const titleHits = q.filter((token) => matches(token, title)).length;
+  const artistHits = q.filter((token) => matches(token, artist)).length;
+  const albumHits = q.filter((token) => matches(token, album)).length;
+  const weightedHits = titleHits + artistHits + albumHits * 0.35;
+  const requiredHits = q.length === 1 ? 1 : Math.ceil(q.length * 0.5);
+  return titleHits + artistHits >= requiredHits || weightedHits / q.length >= 0.65;
 }
 
 function scoreSearchCandidate(track: Track, query: string): number {

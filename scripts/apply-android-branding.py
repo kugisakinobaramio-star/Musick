@@ -178,4 +178,275 @@ if google_services.is_file():
 else:
     print("WARNING: google-services.json not supplied; Android Google sign-in requires Firebase Android app registration before runtime use.")
 
-print("Applied MusicKK launcher branding and native Firebase Google authentication build settings.")
+# Configure real native Android background playback: permissions, WakeLock/WifiLock plugin,
+# notification prompt, and MainActivity WebView keep-alive during screen-off playback.
+manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+if not manifest_path.is_file():
+    sys.exit("Generated Android AndroidManifest.xml is missing")
+ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+ET.register_namespace("tools", "http://schemas.android.com/tools")
+manifest_tree = ET.parse(manifest_path)
+manifest_root = manifest_tree.getroot()
+android_ns = "{http://schemas.android.com/apk/res/android}"
+required_permissions = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.WAKE_LOCK",
+    "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+]
+existing_perms = {
+    elem.get(f"{android_ns}name")
+    for elem in manifest_root.findall("uses-permission")
+}
+for perm in required_permissions:
+    if perm not in existing_perms:
+        ET.SubElement(manifest_root, "uses-permission", {f"{android_ns}name": perm})
+
+# Ensure the media session service survives swiping away recents while playing.
+app_elem = manifest_root.find("application")
+if app_elem is not None:
+    app_elem.set(f"{android_ns}usesCleartextTraffic", "false")
+    existing_services = {
+        svc.get(f"{android_ns}name")
+        for svc in app_elem.findall("service")
+    }
+    media_svc_name = "com.capgo.mediasession.MediaSessionService"
+    if media_svc_name not in existing_services:
+        svc = ET.SubElement(app_elem, "service", {
+            f"{android_ns}name": media_svc_name,
+            f"{android_ns}enabled": "true",
+            f"{android_ns}exported": "true",
+            f"{android_ns}stopWithTask": "false",
+            f"{android_ns}foregroundServiceType": "mediaPlayback",
+        })
+        intent_filter = ET.SubElement(svc, "intent-filter")
+        ET.SubElement(intent_filter, "action", {f"{android_ns}name": "android.intent.action.MEDIA_BUTTON"})
+manifest_tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+
+java_pkg_dir = Path("android/app/src/main/java/com/harmonia/music")
+java_pkg_dir.mkdir(parents=True, exist_ok=True)
+
+(java_pkg_dir / "MusicKKBackgroundPlugin.java").write_text("""package com.harmonia.music;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "MusicKKBackground")
+public class MusicKKBackgroundPlugin extends Plugin {
+    private static final int REQ_POST_NOTIFICATIONS = 4201;
+    private static volatile boolean keepAliveActive = false;
+
+    private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
+
+    public static boolean isKeepAliveActive() {
+        return keepAliveActive;
+    }
+
+    private synchronized void acquireLocks() {
+        Context context = getContext();
+        if (context == null) return;
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MusicKK::AudioPlayback");
+                    wakeLock.setReferenceCounted(false);
+                }
+            }
+            if (wakeLock != null && !wakeLock.isHeld()) {
+                // Bounded safety timeout (4 hours) refreshed on track updates.
+                wakeLock.acquire(4L * 60L * 60L * 1000L);
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            if (wifiLock == null) {
+                WifiManager wm = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    wifiLock = wm.createWifiLock(mode, "MusicKK::StreamLock");
+                    wifiLock.setReferenceCounted(false);
+                }
+            }
+            if (wifiLock != null && !wifiLock.isHeld()) {
+                wifiLock.acquire();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private synchronized void releaseLocks() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) {}
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        } catch (Exception ignored) {}
+    }
+
+    @PluginMethod
+    public void setKeepAlive(PluginCall call) {
+        boolean active = call.getBoolean("active", false);
+        keepAliveActive = active;
+        if (active) {
+            acquireLocks();
+        } else {
+            releaseLocks();
+        }
+        JSObject res = new JSObject();
+        res.put("active", keepAliveActive);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void requestNotificationPermission(PluginCall call) {
+        JSObject res = new JSObject();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            res.put("granted", true);
+            call.resolve(res);
+            return;
+        }
+        Context context = getContext();
+        if (context == null || getActivity() == null) {
+            res.put("granted", false);
+            call.resolve(res);
+            return;
+        }
+        boolean granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED;
+        if (!granted) {
+            ActivityCompat.requestPermissions(
+                getActivity(),
+                new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                REQ_POST_NOTIFICATIONS
+            );
+        }
+        res.put("granted", granted);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void isIgnoringBatteryOptimizations(PluginCall call) {
+        JSObject res = new JSObject();
+        Context context = getContext();
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            res.put("ignoring", true);
+            call.resolve(res);
+            return;
+        }
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
+        res.put("ignoring", ignoring);
+        call.resolve(res);
+    }
+
+    @SuppressLint("BatteryLife")
+    @PluginMethod
+    public void requestBatteryOptimizationExemption(PluginCall call) {
+        JSObject res = new JSObject();
+        Context context = getContext();
+        if (context == null || getActivity() == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            res.put("requested", false);
+            res.put("ignoring", true);
+            call.resolve(res);
+            return;
+        }
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
+        if (ignoring) {
+            res.put("requested", false);
+            res.put("ignoring", true);
+            call.resolve(res);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + context.getPackageName()));
+            getActivity().startActivity(intent);
+            res.put("requested", true);
+            res.put("ignoring", false);
+        } catch (Exception ignored) {
+            res.put("requested", false);
+            res.put("ignoring", false);
+        }
+        call.resolve(res);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        keepAliveActive = false;
+        releaseLocks();
+        super.handleOnDestroy();
+    }
+}
+""", encoding="utf-8")
+
+(java_pkg_dir / "MainActivity.java").write_text("""package com.harmonia.music;
+
+import android.os.Bundle;
+import android.view.View;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MusicKKBackgroundPlugin.class);
+        super.onCreate(savedInstanceState);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            WebSettings settings = webView.getSettings();
+            settings.setMediaPlaybackRequiresUserGesture(false);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Keep audio playback, queue transitions, and AI Auto Radio timers alive
+        // when the user locks the phone or switches apps.
+        if (MusicKKBackgroundPlugin.isKeepAliveActive() && getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            webView.resumeTimers();
+            webView.onResume();
+        }
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        if (MusicKKBackgroundPlugin.isKeepAliveActive() && getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            webView.resumeTimers();
+            webView.onResume();
+            webView.dispatchWindowVisibilityChanged(View.VISIBLE);
+        }
+    }
+}
+""", encoding="utf-8")
+
+print("Applied MusicKK launcher branding, native background playback service/locks, and Firebase Google authentication build settings.")

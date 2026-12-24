@@ -6,7 +6,7 @@ export async function load(url, context, nextLoad) {
     return {
       format: 'module',
       shortCircuit: true,
-      source: \`export default \${JSON.stringify(url)};\`,
+      source: 'export default ' + JSON.stringify(url) + ';',
     };
   }
 

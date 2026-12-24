@@ -1,27 +1,58 @@
 import {
   AlertTriangle,
   Archive,
+  ArrowLeft,
+  BatteryCharging,
   Check,
   CheckCircle2,
+  ChevronRight,
   Cloud,
   CloudOff,
   Crosshair,
+  Info,
   Loader2,
   Mail,
+  Palette,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { SEED_ARTISTS } from '../data/catalog';
-import { apiUrl } from '../utils/apiUrl';
+import {
+  ALL_CLEAN_LANGUAGES,
+  combinePreferences,
+  MUSIC_GENRES,
+  MUSIC_MOODS,
+  partitionPreferences,
+  sanitizeLanguageSelection,
+  type GenreId,
+  type MoodId,
+} from '../utils/tasteTaxonomy';
+import { formatTrackArtist, formatTrackTitle } from '../utils/trackMetadata';
+import { LiveWallpaper } from './LiveWallpaper';
+import {
+  isBatteryOptimizationIgnored,
+  isNativeAndroid,
+  requestBatteryOptimizationExemption,
+} from '../utils/nativeBackgroundAudio';
+import {
+  ACCENT_OPTIONS,
+  saveThemePrefs,
+  useThemePrefs,
+  type AccentTheme,
+  type SurfaceMode,
+  type ThemePreferences,
+} from '../utils/themePrefs';
 import {
   logOut,
   registerWithEmail,
@@ -41,8 +72,8 @@ import type {
   VideoResult,
 } from '../types/music';
 import { isSpotifyLinkOrUri, REGION_LABELS } from '../utils/playerEngine';
-import { extractSpotifyPlaylistShare } from '../utils/spotifyShare';
 import { CoverImage } from './CoverImage';
+import { DownloadGlyph } from './DownloadButton';
 
 interface CreatePlaylistModalProps {
   open: boolean;
@@ -175,7 +206,7 @@ export function AddToPlaylistModal({
       role="dialog"
       aria-modal="true"
       aria-label="Add track to playlist"
-      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
       <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
@@ -193,12 +224,16 @@ export function AddToPlaylistModal({
         <div className="mt-3 flex items-center gap-2.5 rounded-lg bg-[#202025] p-2.5">
           <CoverImage
             src={track.image}
-            alt={track.name}
+            alt={formatTrackTitle(track.name, track.artist, track.albumName)}
             className="h-10 w-10 rounded object-cover"
           />
           <div className="min-w-0">
-            <div className="truncate text-xs font-bold text-white">{track.name}</div>
-            <div className="truncate text-[11px] text-zinc-400">{track.artist}</div>
+            <div className="truncate text-xs font-bold text-white" title={track.name}>
+              {formatTrackTitle(track.name, track.artist, track.albumName)}
+            </div>
+            <div className="truncate text-[11px] text-zinc-400" title={track.artist}>
+              {formatTrackArtist(track.artist)}
+            </div>
           </div>
         </div>
 
@@ -254,41 +289,14 @@ export function AddToPlaylistModal({
 
 interface SpotifyImportModalProps {
   open: boolean;
-  initialUrl?: string;
   onClose: () => void;
-  onImportSpotifyUrl: (
-    url: string,
-    onProgress?: (progress: { stage: string; completed: number; total: number }) => void,
-    signal?: AbortSignal
-  ) => Promise<{ ok: boolean; error?: string }>;
+  onImportSpotifyUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
-export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
+export function SpotifyImportModal({ open, onClose, onImportSpotifyUrl }: SpotifyImportModalProps) {
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [resolving, setResolving] = useState(false);
-  const [progress, setProgress] = useState({ stage: 'Connecting to Spotify', completed: 0, total: 0 });
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const importControllerRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    if (open && initialUrl) {
-      setInput(initialUrl);
-      setError('');
-    }
-  }, [open, initialUrl]);
-
-  useEffect(() => {
-    if (!resolving) {
-      setElapsedSeconds(0);
-      return;
-    }
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [resolving]);
 
   if (!open) return null;
 
@@ -298,40 +306,33 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
       setError('Paste a Spotify playlist link first.');
       return;
     }
-    const canonicalPlaylistUrl = extractSpotifyPlaylistShare(trimmed);
-    if (!isSpotifyLinkOrUri(trimmed) || !canonicalPlaylistUrl) {
+    if (!isSpotifyLinkOrUri(trimmed) || !/(?:open\.spotify\.com\/playlist\/|spotify:playlist:)/i.test(trimmed)) {
       setError('Please enter a Spotify playlist link, not a track, album or search term.');
       return;
     }
-    const controller = new AbortController();
-    importControllerRef.current = controller;
     setResolving(true);
     setError('');
-    setProgress({ stage: 'Contacting Spotify playlist resolver', completed: 0, total: 0 });
     try {
-      const result = await onImportSpotifyUrl(canonicalPlaylistUrl, setProgress, controller.signal);
+      const result = await onImportSpotifyUrl(trimmed);
       if (result.ok) {
         setInput('');
         onClose();
       } else {
         setError(result.error || 'Could not import this Spotify playlist.');
       }
-    } catch (error) {
-      setError(controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
-        ? 'Import cancelled. No partial playlist was saved.'
-        : 'Playlist import failed. Check your connection and try again.');
+    } catch {
+      setError('Playlist import failed. Check your connection and try again.');
     } finally {
-      if (importControllerRef.current === controller) importControllerRef.current = null;
       setResolving(false);
     }
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
-      <div className="musick-modal-panel w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
+    <div role="dialog" aria-modal="true" aria-label="Import Spotify playlist" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-lg rounded-xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-white">Import Spotify Playlist</h2>
-          <button type="button" onClick={() => { importControllerRef.current?.abort(); if (!resolving) onClose(); }} aria-label="Close modal" disabled={false} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
+          <button type="button" onClick={onClose} aria-label="Close modal" disabled={resolving} className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -342,6 +343,7 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
         <input
           id="spotify-import-input"
           type="url"
+          autoFocus
           value={input}
           onChange={(event) => { setInput(event.target.value); setError(''); }}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void handleSubmit(); } }}
@@ -349,39 +351,9 @@ export function SpotifyImportModal({ open, initialUrl = '', onClose, onImportSpo
           className="mt-3 w-full rounded-lg border border-white/10 bg-[#242429] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
           disabled={resolving}
         />
-        {resolving && (
-          <div className="mt-4 rounded-lg border border-white/10 bg-black/25 p-3" role="status" aria-live="polite">
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="min-w-0 truncate font-semibold text-white">{progress.stage}</span>
-              <span className="shrink-0 tabular-nums text-zinc-400">
-                {progress.total > 0 ? `${progress.completed}/${progress.total}` : `${elapsedSeconds}s`}
-              </span>
-            </div>
-            {progress.total > 0 && (
-              <div
-                className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"
-                role="progressbar"
-                aria-label="Playlist tracks matched"
-                aria-valuemin={0}
-                aria-valuemax={progress.total}
-                aria-valuenow={progress.completed}
-              >
-                <div
-                  className="h-full rounded-full bg-[#1DB954] transition-[width] duration-200"
-                  style={{ width: `${Math.min(100, (progress.completed / progress.total) * 100)}%` }}
-                />
-              </div>
-            )}
-            <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-              {progress.total > 0
-                ? 'Tracks are matched in small batches. Keep MusicKK open until the import finishes.'
-                : 'Waiting for the playlist response. Large playlists can take longer; this timer shows how long the request has been running.'}
-            </p>
-          </div>
-        )}
         {error && <p role="alert" className="mt-2 text-xs font-medium text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={() => { if (resolving) importControllerRef.current?.abort(); else onClose(); }} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036]">{resolving ? 'Stop import' : 'Cancel'}</button>
+          <button type="button" onClick={onClose} disabled={resolving} className="rounded-full bg-[#242429] px-4 py-2 text-xs font-bold text-white hover:bg-[#303036] disabled:opacity-50">Cancel</button>
           <button type="button" disabled={resolving || !input.trim()} onClick={() => void handleSubmit()} className="inline-flex items-center gap-1.5 rounded-full bg-[#1DB954] px-4 py-2 text-xs font-extrabold text-black disabled:opacity-60">
             {resolving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {resolving ? 'Importing playlist…' : 'Import Playlist'}
@@ -430,9 +402,9 @@ export function VideoModal({
       role="dialog"
       aria-modal="true"
       aria-label="Music video player"
-      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/90 p-2 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-2 backdrop-blur-xs sm:p-4"
     >
-      <div className="musick-modal-panel flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#18181b] shadow-2xl">
+      <div className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#18181b] shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3">
           <h2 className="truncate text-sm font-extrabold text-white sm:text-base">
             {activeVideo?.title || 'MusicKK Video Search'}
@@ -549,32 +521,23 @@ export function VideoModal({
   );
 }
 
-const ARTIST_PICKER_OPTIONS: Array<{ name: string; image: string; lang: string }> = [
+const ARTIST_PICKER_OPTIONS: Array<{ name: string; image?: string; lang: string }> = [
   ...SEED_ARTISTS.map((a) => ({ name: a.name, image: a.image, lang: a.language || 'Global' })),
-  { name: 'Pritam', image: apiUrl('/api/music/image?title=Kesariya+Pritam'), lang: 'Hindi' },
-  { name: 'Shreya Ghoshal', image: apiUrl('/api/music/image?title=Shreya+Ghoshal'), lang: 'Hindi' },
-  { name: 'Diljit Dosanjh', image: apiUrl('/api/music/image?title=Diljit+Dosanjh'), lang: 'Hindi' },
-  { name: 'Fujii Kaze', image: apiUrl('/api/music/image?title=Shinunoga+E-Wa+Fujii+Kaze'), lang: 'J-Pop' },
-  { name: 'Billie Eilish', image: apiUrl('/api/music/image?title=Birds+Of+A+Feather+Billie+Eilish'), lang: 'English' },
-  { name: 'Glass Animals', image: apiUrl('/api/music/image?title=Heat+Waves+Glass+Animals'), lang: 'English' },
-];
-
-const MOOD_OPTIONS = [
-  'Bollywood Romantic',
-  'Anime & J-Pop',
-  'Late Night Dark',
-  'Acoustic Unplugged',
-  'Workout Energy',
-  'Indie & R&B',
+  { name: 'Pritam', lang: 'Hindi' },
+  { name: 'Shreya Ghoshal', lang: 'Hindi' },
+  { name: 'Diljit Dosanjh', lang: 'Punjabi' },
+  { name: 'Fujii Kaze', lang: 'Japanese' },
+  { name: 'Billie Eilish', lang: 'English' },
+  { name: 'Glass Animals', lang: 'English' },
 ];
 
 const REGION_OPTIONS: MusicRegion[] = ['IN', 'JP', 'US', 'GB', 'GLOBAL'];
-const LANGUAGE_OPTIONS: MusicLanguage[] = [
-  'Hindi', 'Punjabi', 'Haryanvi', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'Kannada',
-  'Malayalam', 'Gujarati', 'Bhojpuri', 'Urdu', 'English', 'French', 'Spanish', 'Korean',
-  'Japanese', 'Chinese', 'Arabic', 'Portuguese', 'German', 'Italian', 'Turkish', 'Thai',
-  'Indonesian',
-];
+
+function getArtistInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'M';
+  return parts.length === 1 ? parts[0].slice(0, 2).toUpperCase() : `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
 
 interface PersonaliseModalProps {
   open: boolean;
@@ -595,23 +558,27 @@ export function PersonaliseModal({
   onSave,
   onReset,
 }: PersonaliseModalProps) {
+  const initialPart = partitionPreferences(initialSettings.preferredMoods);
   const [displayName, setDisplayName] = useState(initialSettings.displayName);
   const [region, setRegion] = useState<MusicRegion>(initialSettings.region);
-  const [preferredLanguages, setPreferredLanguages] = useState<MusicLanguage[]>(
-    initialSettings.preferredLanguages
+  const [preferredLanguages, setPreferredLanguages] = useState<MusicLanguage[]>(() =>
+    sanitizeLanguageSelection(initialSettings.preferredLanguages)
   );
   const [favoriteArtists, setFavoriteArtists] = useState<string[]>(initialSettings.favoriteArtists);
-  const [preferredMoods, setPreferredMoods] = useState<string[]>(initialSettings.preferredMoods);
+  const [selectedGenres, setSelectedGenres] = useState<GenreId[]>(initialPart.genres);
+  const [selectedMoods, setSelectedMoods] = useState<MoodId[]>(initialPart.moods);
   const [prioritizeLyrics, setPrioritizeLyrics] = useState<boolean>(initialSettings.prioritizeLyrics);
   const [customArtist, setCustomArtist] = useState('');
 
   useEffect(() => {
     if (open) {
+      const part = partitionPreferences(initialSettings.preferredMoods);
       setDisplayName(initialSettings.displayName);
       setRegion(initialSettings.region);
-      setPreferredLanguages(initialSettings.preferredLanguages);
+      setPreferredLanguages(sanitizeLanguageSelection(initialSettings.preferredLanguages));
       setFavoriteArtists(initialSettings.favoriteArtists);
-      setPreferredMoods(initialSettings.preferredMoods);
+      setSelectedGenres(part.genres);
+      setSelectedMoods(part.moods);
       setPrioritizeLyrics(initialSettings.prioritizeLyrics);
       setCustomArtist('');
     }
@@ -631,9 +598,15 @@ export function PersonaliseModal({
     );
   };
 
-  const toggleMood = (mood: string) => {
-    setPreferredMoods((prev) =>
-      prev.includes(mood) ? prev.filter((m) => m !== mood) : [...prev, mood].slice(0, 8)
+  const toggleGenre = (genre: GenreId) => {
+    setSelectedGenres((prev) =>
+      prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre].slice(0, 6)
+    );
+  };
+
+  const toggleMood = (mood: MoodId) => {
+    setSelectedMoods((prev) =>
+      prev.includes(mood) ? prev.filter((m) => m !== mood) : [...prev, mood].slice(0, 6)
     );
   };
 
@@ -655,18 +628,18 @@ export function PersonaliseModal({
       role="dialog"
       aria-modal="true"
       aria-label="Personalise your MusicKK feed"
-      className="musick-modal-backdrop fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-xs"
     >
-      <div className="musick-modal-panel flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141715] shadow-2xl">
+      <div className="flex max-h-[min(92dvh,900px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-violet-300/15 bg-[#100b1d] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-          <div className="flex items-center gap-2">
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1DB954]/15 text-[#1DB954]">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-[#8B5CF6]/20 text-[#C4B5FD]">
               <Sparkles className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-lg font-extrabold text-white">Personalise Your Feed</h2>
+              <h2 className="text-lg font-extrabold text-white">Personalise Taste</h2>
               <p className="text-xs text-zinc-400">
-                Choose the languages you actually listen to, then shape the sound of your feed
+                Separate your languages, genres, moods, and artists
               </p>
             </div>
           </div>
@@ -681,15 +654,6 @@ export function PersonaliseModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          <div className="flex items-start gap-3 rounded-xl border border-[#1DB954]/20 bg-[#1DB954]/[0.07] p-3">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#1DB954]" />
-            <div>
-              <p className="text-xs font-bold text-white">Adaptive AI personalisation</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-zinc-300">
-                MusicKK learns from your listening, likes and skips. These choices are gentle guidance, not fixed language or mood filters.
-              </p>
-            </div>
-          </div>
           {/* Display Name & Location */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -706,7 +670,7 @@ export function PersonaliseModal({
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Listener"
-                className="w-full rounded-lg border border-white/10 bg-[#242429] px-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
+                className="w-full rounded-xl border border-white/10 bg-[#171128] px-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:border-violet-400 focus:outline-none"
               />
             </div>
 
@@ -719,7 +683,7 @@ export function PersonaliseModal({
                   type="button"
                   onClick={onDetectLocation}
                   disabled={detectingLocation}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1DB954] hover:underline disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C4B5FD] hover:underline disabled:opacity-50"
                 >
                   <Crosshair className="h-3 w-3" />
                   {detectingLocation ? 'Detecting...' : 'Use GPS'}
@@ -729,7 +693,7 @@ export function PersonaliseModal({
                 id="personalise-region-select"
                 value={region}
                 onChange={(e) => setRegion(e.target.value as MusicRegion)}
-                className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-sm text-white focus:border-[#1DB954] focus:outline-none"
+                className="w-full rounded-xl border border-white/10 bg-[#171128] px-3 py-2 text-sm text-white focus:border-violet-400 focus:outline-none"
               >
                 {REGION_OPTIONS.map((r) => (
                   <option key={r} value={r}>
@@ -740,29 +704,96 @@ export function PersonaliseModal({
             </div>
           </div>
 
-          {/* Primary Languages */}
+          {/* Languages */}
           <div>
             <div className="mb-2 flex items-center justify-between gap-3">
-              <span className="text-xs font-bold text-zinc-300">Languages you want to hear</span>
-              <button type="button" onClick={() => setPreferredLanguages([])} className="text-[11px] font-semibold text-[#7ee2a8]">Clear all</button>
+              <span className="text-xs font-bold text-zinc-300">Languages</span>
+              {preferredLanguages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPreferredLanguages([])}
+                  className="text-[11px] font-semibold text-[#C4B5FD] hover:text-white"
+                >
+                  Clear all
+                </button>
+              )}
             </div>
-            <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">These are song-language preferences, not title keywords. Tracks without reliable language metadata are left unclassified instead of being guessed.</p>
             <div className="flex flex-wrap gap-2">
-              {LANGUAGE_OPTIONS.map((lang) => {
+              {ALL_CLEAN_LANGUAGES.map((lang) => {
                 const active = preferredLanguages.includes(lang);
                 return (
                   <button
                     key={lang}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleLanguage(lang)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                       active
-                        ? 'bg-[#1DB954] text-black'
-                        : 'bg-[#242429] text-zinc-200 hover:bg-[#303036]'
+                        ? 'border-violet-400/80 bg-[#8B5CF6]/25 text-white'
+                        : 'border-white/[0.08] bg-[#171128] text-zinc-300 hover:border-white/20'
                     }`}
                   >
-                    {active && <Check className="h-3.5 w-3.5" />}
+                    {active && <Check className="h-3.5 w-3.5 text-[#C4B5FD]" />}
                     {lang}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Genres */}
+          <div>
+            <div className="mb-2 text-xs font-bold text-zinc-300">
+              Genres ({selectedGenres.length}/6)
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {MUSIC_GENRES.map((genre) => {
+                const active = selectedGenres.includes(genre.id);
+                return (
+                  <button
+                    key={genre.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleGenre(genre.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-violet-400/80 bg-[#8B5CF6]/25 text-white'
+                        : 'border-white/[0.08] bg-[#171128] text-zinc-300 hover:border-white/20'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: genre.accentDot }}
+                    />
+                    {genre.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Moods */}
+          <div>
+            <div className="mb-2 text-xs font-bold text-zinc-300">
+              Moods ({selectedMoods.length}/6)
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {MUSIC_MOODS.map((mood) => {
+                const active = selectedMoods.includes(mood.id);
+                return (
+                  <button
+                    key={mood.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleMood(mood.id)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-white bg-white text-[#0b0714]'
+                        : 'border-white/[0.08] bg-[#171128] text-zinc-300 hover:border-white/20'
+                    }`}
+                  >
+                    {mood.label}
                   </button>
                 );
               })}
@@ -773,9 +804,8 @@ export function PersonaliseModal({
           <div>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold text-zinc-300">
-                Favorite Artists ({favoriteArtists.length} selected)
+                Favorite Artists ({favoriteArtists.length}/12)
               </span>
-              <span className="text-[11px] text-zinc-500">Boosts Home &amp; fetches artist mixes</span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
@@ -787,18 +817,30 @@ export function PersonaliseModal({
                   <button
                     key={art.name}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => toggleArtist(art.name)}
-                    className={`flex items-center gap-2 rounded-lg border p-2 text-left transition-colors ${
+                    className={`flex items-center gap-2 rounded-xl border p-2 text-left transition-colors ${
                       selected
-                        ? 'border-[#1DB954] bg-[#1DB954]/15'
-                        : 'border-white/[0.06] bg-[#202025] hover:bg-[#28282f]'
+                        ? 'border-violet-400/80 bg-[#8B5CF6]/20'
+                        : 'border-white/[0.06] bg-[#171128] hover:border-white/20'
                     }`}
                   >
-                    <CoverImage
-                      src={art.image}
-                      alt={art.name}
-                      className="h-8 w-8 shrink-0 rounded-full object-cover"
-                    />
+                    {art.image ? (
+                      <CoverImage
+                        src={art.image}
+                        alt={art.name}
+                        className="h-8 w-8 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
+                          selected ? 'bg-[#8B5CF6] text-white' : 'bg-white/10 text-zinc-200'
+                        }`}
+                      >
+                        {getArtistInitials(art.name)}
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold text-white">{art.name}</div>
                       <div className="truncate text-[10px] text-zinc-400">{art.lang}</div>
@@ -815,7 +857,7 @@ export function PersonaliseModal({
                     key={art}
                     type="button"
                     onClick={() => toggleArtist(art)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#1DB954]/20 px-2.5 py-1 text-[11px] font-bold text-[#1DB954]"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#8B5CF6]/25 px-2.5 py-1 text-[11px] font-bold text-[#EDE9FE]"
                   >
                     {art}
                     <X className="h-3 w-3" />
@@ -837,12 +879,12 @@ export function PersonaliseModal({
                 }}
                 placeholder="Add another artist (e.g., Ado, Taylor Swift, AR Rahman)..."
                 aria-label="Add custom artist"
-                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#242429] px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#171128] px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={addCustomArtist}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#2a2a30] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#34343c]"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add
@@ -850,33 +892,8 @@ export function PersonaliseModal({
             </div>
           </div>
 
-          {/* Moods & Vibes */}
-          <div>
-            <div className="mb-2 text-xs font-bold text-zinc-300">Mood &amp; Vibe Focus</div>
-            <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">Pick the sound you enjoy. Discover uses available genre and tempo metadata—not words in a song title—to match these moods.</p>
-            <div className="flex flex-wrap gap-2">
-              {MOOD_OPTIONS.map((mood) => {
-                const active = preferredMoods.includes(mood);
-                return (
-                  <button
-                    key={mood}
-                    type="button"
-                    onClick={() => toggleMood(mood)}
-                    className={`rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
-                      active
-                        ? 'bg-white text-black'
-                        : 'bg-[#242429] text-zinc-300 hover:bg-[#303036]'
-                    }`}
-                  >
-                    {mood}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Vocal / Lyrics Priority Toggle */}
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg bg-[#202025] px-3.5 py-2.5">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#171128] px-3.5 py-2.5">
             <div>
               <div className="text-xs font-bold text-white">Prioritize Vocal Songs With Lyrics</div>
               <div className="text-[11px] text-zinc-400">
@@ -887,7 +904,7 @@ export function PersonaliseModal({
               type="checkbox"
               checked={prioritizeLyrics}
               onChange={(e) => setPrioritizeLyrics(e.target.checked)}
-              className="h-4 w-4 accent-[#1DB954]"
+              className="h-4 w-4 accent-[#8B5CF6]"
             />
           </label>
         </div>
@@ -919,14 +936,14 @@ export function PersonaliseModal({
                 onSave({
                   displayName: displayName.trim() || 'Listener',
                   region,
-                  preferredLanguages,
+                  preferredLanguages: sanitizeLanguageSelection(preferredLanguages),
                   favoriteArtists,
-                  preferredMoods,
+                  preferredMoods: combinePreferences(selectedGenres, selectedMoods),
                   prioritizeLyrics,
                 });
                 onClose();
               }}
-              className="rounded-full bg-[#1DB954] px-5 py-2 text-xs font-extrabold text-black transition-transform hover:scale-105"
+              className="musickk-glow-btn rounded-full px-5 py-2 text-xs font-extrabold"
             >
               Save Personalisation
             </button>
@@ -973,6 +990,9 @@ interface ProfileModalProps {
   onReviewMigration?: () => void;
   onClose: () => void;
   onEditPreferences: () => void;
+  onOpenDownloads?: () => void;
+  onClearCache?: () => Promise<void> | void;
+  onResetEverything?: () => Promise<void> | void;
 }
 
 export function ProfileModal({
@@ -998,24 +1018,58 @@ export function ProfileModal({
   onReviewMigration,
   onClose,
   onEditPreferences,
+  onOpenDownloads,
+  onClearCache,
+  onResetEverything,
 }: ProfileModalProps) {
   const [authTab, setAuthTab] = useState<AuthTab>('signin');
+  const [profilePane, setProfilePane] = useState<'profile' | 'settings' | 'cloud' | 'backups'>('profile');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [regName, setRegName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
-  const [showBackups, setShowBackups] = useState(false);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [resetBusy, setResetBusy] = useState<'none' | 'cache' | 'all'>('none');
+  const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
+  const [batteryBusy, setBatteryBusy] = useState(false);
+  const themePrefs = useThemePrefs();
+  const nativeAndroid = isNativeAndroid();
+
+  const updateTheme = (patch: Partial<ThemePreferences>) => {
+    const next: ThemePreferences = { ...themePrefs, ...patch };
+    saveThemePrefs(next);
+  };
 
   useEffect(() => {
     if (open) {
       setAuthError('');
       setAuthNotice('');
       setConfirmRestoreId(null);
+      setProfilePane('profile');
     }
   }, [open, user?.uid]);
+
+  useEffect(() => {
+    if (!open || !nativeAndroid) return;
+    let cancelled = false;
+    const checkBattery = () => {
+      void isBatteryOptimizationIgnored().then((ignored) => {
+        if (!cancelled) setBatteryIgnored(ignored);
+      });
+    };
+    checkBattery();
+    const onFocus = () => checkBattery();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [open, nativeAndroid]);
 
   if (!open) return null;
 
@@ -1123,375 +1177,810 @@ export function ProfileModal({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Your MusicKK profile" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-3 backdrop-blur-sm sm:p-4">
-      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#18181b] shadow-2xl">
-        <div className="relative bg-gradient-to-br from-[#183b2a] via-[#20252a] to-[#18181b] px-5 pb-5 pt-4">
-          <div className="flex items-center justify-between gap-2 pb-2">
-            <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold ${syncStatusBadge.cls}`}>
-              {user ? (isOnline ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />) : <ShieldCheck className="h-3.5 w-3.5" />}
-              {syncStatusBadge.text}
-            </span>
-            <button type="button" onClick={onClose} aria-label="Close profile" className="rounded-full bg-black/30 p-2 text-zinc-200 hover:bg-black/50"><X className="h-4 w-4" /></button>
-          </div>
-          <div className="flex items-end gap-4">
-            {user?.photoURL ? (
-              <img src={user.photoURL} alt={currentName} className="h-16 w-16 shrink-0 rounded-full border-4 border-white/10 object-cover shadow-xl sm:h-20 sm:w-20" />
-            ) : (
-              <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full border-4 border-white/10 bg-[#1DB954] text-2xl font-black text-black shadow-xl sm:h-20 sm:w-20 sm:text-3xl">{initial}</div>
-            )}
-            <div className="min-w-0 pb-1">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#9ce8b7]">
-                {user ? providerLabel : 'Guest Listener'}
-              </p>
-              <h2 className="truncate text-2xl font-extrabold text-white">{currentName}</h2>
-              <p className="truncate text-xs text-zinc-300">
-                MusicKK · {region}{user?.email ? ` · ${user.email}` : ''}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-4 p-5">
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-[#242429] p-3"><div className="text-xl font-extrabold text-white">{totalPlays}</div><div className="text-[11px] text-zinc-400">Total plays</div></div>
-            <div className="rounded-xl bg-[#242429] p-3"><div className="text-xl font-extrabold text-white">{uniqueTracks}</div><div className="text-[11px] text-zinc-400">Tracks played</div></div>
-            <div className="rounded-xl bg-[#242429] p-3"><div className="text-xl font-extrabold text-white">{likedCount}</div><div className="text-[11px] text-zinc-400">Liked songs</div></div>
-          </div>
-
-          <section className="rounded-xl border border-white/10 bg-[#202024] p-4">
-            {user ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-white">Cloud Sync &amp; Account</h3>
-                    <p className="truncate text-xs text-zinc-300">{user.email || user.displayName || user.uid}</p>
-                    <p className="mt-0.5 text-[11px] text-zinc-400">
-                      Last synced: <span className="font-semibold text-zinc-200">{formatSyncTimestamp(lastSyncedAtMs)}</span>
-                      {pendingQueueCount > 0 ? ` · ${pendingQueueCount} change queued` : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void onManualSync()}
-                      disabled={syncState === 'syncing' || !isOnline}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1DB954] px-3 py-1.5 text-xs font-extrabold text-black hover:bg-[#1ed760] disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
-                      {syncState === 'syncing' ? 'Syncing' : 'Sync Now'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          setAuthLoading(true);
-                          setAuthError('');
-                          await logOut();
-                        } catch (e: unknown) {
-                          setAuthError(toFriendlyAuthError(e));
-                        } finally {
-                          setAuthLoading(false);
-                        }
-                      }}
-                      disabled={authLoading}
-                      className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-50"
-                    >
-                      Sign Out
-                    </button>
-                  </div>
-                </div>
-
-                {syncState === 'migration-pending' && onReviewMigration && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
-                    <span>Review local vs cloud merge before syncing.</span>
-                    <button
-                      type="button"
-                      onClick={onReviewMigration}
-                      className="shrink-0 rounded-md bg-amber-400 px-2.5 py-1 text-[11px] font-extrabold text-black"
-                    >
-                      Review Merge
-                    </button>
-                  </div>
-                )}
-
-                {isPasswordProvider && !user.emailVerified && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/25 p-2.5 text-[11px] text-zinc-300">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Mail className="h-3.5 w-3.5 text-amber-300" />
-                      Email not verified yet.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          setAuthLoading(true);
-                          await resendVerificationEmail();
-                          setAuthNotice('Verification email sent!');
-                        } catch (err) {
-                          setAuthError(toFriendlyAuthError(err));
-                        } finally {
-                          setAuthLoading(false);
-                        }
-                      }}
-                      disabled={authLoading || !isOnline}
-                      className="font-bold text-[#1DB954] hover:underline disabled:opacity-50"
-                    >
-                      Resend verification
-                    </button>
-                  </div>
-                )}
-
-                {!isOnline && (
-                  <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-200" role="status">
-                    You are offline. MusicKK continues working locally and will sync automatically when online.
-                  </p>
-                )}
-
-                {syncError && (
-                  <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300" role="alert">
-                    {syncError}
-                  </p>
-                )}
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Your MusicKK profile"
+      className="fixed inset-0 z-50 flex items-stretch justify-center bg-[#06040b] sm:items-center sm:bg-black/80 sm:p-4 sm:backdrop-blur-sm"
+    >
+      <div className="flex h-dvh w-full flex-col overflow-y-auto bg-[#06040b] sm:h-auto sm:max-h-[90dvh] sm:max-w-md sm:rounded-3xl sm:border sm:border-violet-300/15 sm:bg-[#0b0714] sm:shadow-2xl">
+        {profilePane === 'profile' ? (
+          <>
+            {/* Screen 7: Atmospheric Profile Identity Hero */}
+            <div
+              className="relative isolate shrink-0 overflow-hidden px-5 pb-6 pt-[max(1rem,env(safe-area-inset-top))]"
+              style={{ clipPath: 'inset(0)' }}
+            >
+              <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                <LiveWallpaper
+                  surface="ambient"
+                  className="h-full w-full"
+                  objectPositionClassName="object-[50%_58%]"
+                />
+                <div className="absolute -inset-px bg-gradient-to-b from-[#1e1040]/50 via-[#0d0818]/75 to-[var(--bg-shell)] sm:to-[#0b0714]" />
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div>
-                  <h3 className="text-sm font-bold text-white">Optional Cloud Sync &amp; Account</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                    Guest Mode keeps all your playlists, likes, and stats on this device offline. Sign in anytime to sync across devices — we preview and preserve your local library before merging.
+
+              <div className="relative z-10 flex items-center justify-between">
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold backdrop-blur-md ${syncStatusBadge.cls}`}>
+                  {user ? (isOnline ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />) : <ShieldCheck className="h-3.5 w-3.5" />}
+                  {syncStatusBadge.text}
+                </span>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close profile"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-zinc-200 backdrop-blur-sm hover:bg-black/70 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setProfilePane('cloud')}
+                className="group relative z-10 mt-5 flex w-full items-center gap-4 text-left"
+              >
+                {user?.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={currentName}
+                    className="h-16 w-16 shrink-0 rounded-full border-2 border-violet-300/40 object-cover shadow-xl"
+                  />
+                ) : (
+                  <div className="musickk-glow-btn grid h-16 w-16 shrink-0 place-items-center rounded-full text-2xl font-black">
+                    {initial}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-xl font-extrabold text-white">{currentName}</h2>
+                  <p className="truncate text-xs text-zinc-300">
+                    {user?.email || `${providerLabel} · ${region}`}
+                  </p>
+                  <p className="mt-1 text-[11px] font-semibold text-[#A78BFA]">
+                    {totalPlays} plays · {likedCount} liked · {uniqueTracks} tracks
                   </p>
                 </div>
+                <ChevronRight className="h-5 w-5 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
+              </button>
+            </div>
 
-                {!isOnline && (
-                  <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-200" role="status">
-                    Offline mode active — guest playback and library stay available; connect to sign in.
-                  </p>
-                )}
+            {/* Clean Grouped Settings List matching Screen 7 (No fake paywall) */}
+            <div className="flex-1 space-y-5 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+              <div className="overflow-hidden rounded-2xl border border-violet-300/10 bg-[#100b1d]">
+                <button
+                  type="button"
+                  onClick={onEditPreferences}
+                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.05]"
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#8B5CF6]/18 text-[#A78BFA]">
+                    <Sparkles className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-white">Personalization</div>
+                    <div className="truncate text-xs text-zinc-400">
+                      Region ({region}), languages, moods &amp; taste
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-500" />
+                </button>
+
+                <div className="mx-4 h-px bg-white/[0.06]" />
 
                 <button
                   type="button"
-                  onClick={() => void handleGoogleSignIn()}
-                  disabled={authLoading || !isOnline}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-xs font-extrabold text-black hover:bg-zinc-200 disabled:opacity-50"
+                  onClick={() => setProfilePane('settings')}
+                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.05]"
                 >
-                  {authLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
-                      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
-                      <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
-                      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
-                    </svg>
-                  )}
-                  Continue with Google
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#8B5CF6]/18 text-[#A78BFA]">
+                    <Palette className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-white">Appearance &amp; Playback</div>
+                    <div className="truncate text-xs text-zinc-400">
+                      {themePrefs.surface === 'oled' ? 'AMOLED Black' : 'Midnight'} · Live Wallpaper {themePrefs.liveWallpaper ? 'On' : 'Off'}
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-500" />
                 </button>
 
-                <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/35 p-1 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => { setAuthTab('signin'); setAuthError(''); setAuthNotice(''); }}
-                    className={`rounded-md py-1.5 transition-colors ${authTab === 'signin' ? 'bg-[#2a2a32] text-white' : 'text-zinc-400 hover:text-white'}`}
-                  >
-                    Sign In
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setAuthTab('register'); setAuthError(''); setAuthNotice(''); }}
-                    className={`rounded-md py-1.5 transition-colors ${authTab === 'register' ? 'bg-[#2a2a32] text-white' : 'text-zinc-400 hover:text-white'}`}
-                  >
-                    Create Account
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setAuthTab('reset'); setAuthError(''); setAuthNotice(''); }}
-                    className={`rounded-md py-1.5 transition-colors ${authTab === 'reset' ? 'bg-[#2a2a32] text-white' : 'text-zinc-400 hover:text-white'}`}
-                  >
-                    Reset
-                  </button>
+                {onOpenDownloads && (
+                  <>
+                    <div className="mx-4 h-px bg-white/[0.06]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenDownloads();
+                      }}
+                      className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.05]"
+                    >
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#8B5CF6]/18 text-[#A78BFA]">
+                        <DownloadGlyph className="h-[18px] w-[18px]" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-white">Downloads</div>
+                        <div className="truncate text-xs text-zinc-400">
+                          Manage offline music &amp; storage
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-zinc-500" />
+                    </button>
+                  </>
+                )}
+
+                <div className="mx-4 h-px bg-white/[0.06]" />
+
+                <button
+                  type="button"
+                  onClick={() => setProfilePane('cloud')}
+                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.05]"
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#8B5CF6]/18 text-[#A78BFA]">
+                    <Cloud className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-white">Cloud Sync &amp; Account</div>
+                    <div className="truncate text-xs text-zinc-400">
+                      {user ? `Last synced: ${formatSyncTimestamp(lastSyncedAtMs)}` : 'Sign in to sync across devices'}
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-500" />
+                </button>
+
+                <div className="mx-4 h-px bg-white/[0.06]" />
+
+                <button
+                  type="button"
+                  onClick={() => setProfilePane('backups')}
+                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.05]"
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#8B5CF6]/18 text-[#A78BFA]">
+                    <Archive className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-white">Local Backups</div>
+                    <div className="truncate text-xs text-zinc-400">
+                      {backups.length} saved {backups.length === 1 ? 'snapshot' : 'snapshots'} on this device
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-500" />
+                </button>
+
+                <div className="mx-4 h-px bg-white/[0.06]" />
+
+                <div className="flex items-center gap-3.5 px-4 py-3.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#8B5CF6]/18 text-[#A78BFA]">
+                    <Info className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-white">About MusicKK</div>
+                    <div className="truncate text-xs text-zinc-400">
+                      Local-first library · Background audio ready
+                    </div>
+                  </div>
                 </div>
-
-                {authTab === 'signin' && (
-                  <form onSubmit={handleEmailSignIn} className="space-y-2.5">
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Email address"
-                      aria-label="Sign in email"
-                      autoComplete="email"
-                      className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
-                    />
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Password"
-                      aria-label="Sign in password"
-                      autoComplete="current-password"
-                      className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={authLoading || !isOnline}
-                      className="w-full rounded-lg bg-[#1DB954] px-4 py-2 text-xs font-extrabold text-black hover:bg-[#1ed760] disabled:opacity-50"
-                    >
-                      {authLoading ? 'Signing in…' : 'Sign in with Email'}
-                    </button>
-                  </form>
-                )}
-
-                {authTab === 'register' && (
-                  <form onSubmit={handleRegister} className="space-y-2.5">
-                    <input
-                      type="text"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      placeholder="Display name (optional)"
-                      aria-label="Display name"
-                      maxLength={80}
-                      className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
-                    />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Email address"
-                      aria-label="Registration email"
-                      autoComplete="email"
-                      className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
-                    />
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Password (min 6 characters)"
-                      aria-label="Registration password"
-                      autoComplete="new-password"
-                      className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={authLoading || !isOnline}
-                      className="w-full rounded-lg bg-[#1DB954] px-4 py-2 text-xs font-extrabold text-black hover:bg-[#1ed760] disabled:opacity-50"
-                    >
-                      {authLoading ? 'Creating account…' : 'Create Account & Link Library'}
-                    </button>
-                  </form>
-                )}
-
-                {authTab === 'reset' && (
-                  <form onSubmit={handleResetPassword} className="space-y-2.5">
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Account email address"
-                      aria-label="Password reset email"
-                      autoComplete="email"
-                      className="w-full rounded-lg border border-white/10 bg-[#242429] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-[#1DB954] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={authLoading || !isOnline}
-                      className="w-full rounded-lg bg-[#2a2a32] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#353540] disabled:opacity-50"
-                    >
-                      {authLoading ? 'Sending…' : 'Send Password Reset Email'}
-                    </button>
-                  </form>
-                )}
               </div>
-            )}
 
-            {authError && (
-              <p className="mt-2.5 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300" role="alert">
-                {authError}
-              </p>
-            )}
-            {authNotice && (
-              <p className="mt-2.5 rounded-lg bg-[#1DB954]/15 px-3 py-2 text-xs text-[#9ce8b7]" role="status">
-                {authNotice}
-              </p>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-white/10 bg-[#202024] p-3.5">
-            <div className="flex items-center justify-between gap-2">
+              {/* Taste Snapshot Tags */}
+              {(preferredLanguages.length > 0 || favoriteArtists.length > 0 || preferredMoods.length > 0) && (
+                <div className="px-1">
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                    Your Taste
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {preferredLanguages.slice(0, 6).map((item, idx) => (
+                      <span
+                        key={`lang-${item}-${idx}`}
+                        className="rounded-full bg-[#8B5CF6]/18 px-3 py-1 text-xs font-semibold text-[#DDD6FE]"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                    {favoriteArtists.slice(0, 5).map((item, idx) => (
+                      <span
+                        key={`artist-${item}-${idx}`}
+                        className="rounded-full bg-white/[0.07] px-3 py-1 text-xs text-zinc-200"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                    {preferredMoods.slice(0, 4).map((item, idx) => (
+                      <span
+                        key={`mood-${item}-${idx}`}
+                        className="rounded-full bg-white/[0.05] px-3 py-1 text-xs text-zinc-300"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          /* Sub-views Header (Settings / Cloud / Backups) matching Screen 8 */
+          <>
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/[0.07] bg-[#06040b]/95 px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-lg sm:bg-[#0b0714]/95">
               <button
                 type="button"
-                onClick={() => setShowBackups((prev) => !prev)}
-                className="flex items-center gap-2 text-xs font-bold text-white hover:text-[#9ce8b7]"
+                onClick={() => setProfilePane('profile')}
+                aria-label="Back to profile"
+                className="grid h-9 w-9 place-items-center rounded-full text-zinc-200 hover:bg-white/[0.08] hover:text-white"
               >
-                <Archive className="h-3.5 w-3.5 text-[#1DB954]" />
-                Local Backups ({backups.length})
+                <ArrowLeft className="h-5 w-5" />
               </button>
+              <h2 className="text-base font-extrabold text-white">
+                {profilePane === 'settings'
+                  ? 'Settings'
+                  : profilePane === 'cloud'
+                    ? 'Cloud Sync & Account'
+                    : 'Local Backups'}
+              </h2>
               <button
                 type="button"
-                onClick={onCreateBackup}
-                className="rounded-md bg-white/10 px-2.5 py-1 text-[11px] font-bold text-zinc-200 hover:bg-white/20"
+                onClick={onClose}
+                aria-label="Close"
+                className="grid h-9 w-9 place-items-center rounded-full text-zinc-400 hover:bg-white/[0.08] hover:text-white"
               >
-                Save Backup
+                <X className="h-4 w-4" />
               </button>
             </div>
-            {showBackups && (
-              <div className="mt-3 space-y-2">
-                {backups.length === 0 ? (
-                  <p className="text-[11px] text-zinc-400">
-                    Automatic backups are created before sign-in merges and account switches.
-                  </p>
-                ) : (
-                  backups.map((bak) => (
-                    <div key={bak.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/25 p-2.5 text-[11px]">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-zinc-200">{bak.reason}</p>
-                        <p className="text-zinc-400">
-                          {new Date(bak.createdAtMs).toLocaleString()} · {bak.summary.playlists} playlists · {bak.summary.likedSongs} liked
-                        </p>
+
+            <div className="flex-1 space-y-5 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+              {profilePane === 'settings' && (
+                <>
+                  {/* Appearance Group matching Screen 8 */}
+                  <div>
+                    <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      Appearance
+                    </h3>
+                    <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-violet-300/10 bg-[#100b1d]">
+                      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                        <span className="text-sm font-semibold text-white">Theme</span>
+                        <div className="inline-flex rounded-xl bg-black/45 p-0.5 text-xs font-bold">
+                          {(['dark', 'oled'] as SurfaceMode[]).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={themePrefs.surface === mode}
+                              onClick={() => updateTheme({ surface: mode })}
+                              className={`rounded-lg px-3 py-1 transition-colors ${
+                                themePrefs.surface === mode
+                                  ? 'musickk-glow-btn'
+                                  : 'text-zinc-400 hover:text-white'
+                              }`}
+                            >
+                              {mode === 'oled' ? 'AMOLED' : 'Midnight'}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      {confirmRestoreId === bak.id ? (
+
+                      <div className="px-4 py-3.5">
+                        <div className="mb-2.5 flex items-center justify-between">
+                          <span className="text-sm font-semibold text-white">Accent Color</span>
+                          <span className="text-xs font-semibold capitalize text-[#A78BFA]">
+                            {themePrefs.accent}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {ACCENT_OPTIONS.map((opt) => {
+                            const active = themePrefs.accent === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-label={`${opt.label} accent theme`}
+                                aria-pressed={active}
+                                onClick={() => updateTheme({ accent: opt.id as AccentTheme })}
+                                className={`grid h-9 w-9 place-items-center rounded-full border-2 transition-transform active:scale-90 ${
+                                  active ? 'scale-105 border-white' : 'border-transparent'
+                                }`}
+                                style={{ backgroundColor: opt.hex }}
+                              >
+                                {active && <Check className="h-4 w-4 text-white drop-shadow" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                        <div>
+                          <div className="text-sm font-semibold text-white">Live Wallpaper</div>
+                          <div className="text-xs text-zinc-400">
+                            Animated anime backdrop on Home, Profile &amp; player
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            onRestoreBackup(bak.id);
-                            setConfirmRestoreId(null);
-                          }}
-                          className="shrink-0 rounded-md bg-amber-400 px-2.5 py-1 font-extrabold text-black"
+                          role="switch"
+                          aria-checked={themePrefs.liveWallpaper}
+                          aria-label="Toggle live wallpaper"
+                          onClick={() => updateTheme({ liveWallpaper: !themePrefs.liveWallpaper })}
+                          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                            themePrefs.liveWallpaper ? 'bg-[#8B5CF6]' : 'bg-white/15'
+                          }`}
                         >
-                          Confirm
+                          <span
+                            className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                              themePrefs.liveWallpaper ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRestoreId(bak.id)}
-                          className="shrink-0 rounded-md bg-white/10 px-2.5 py-1 font-bold text-white hover:bg-white/20"
-                        >
-                          Restore
-                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Playback Group */}
+                  <div>
+                    <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      Playback
+                    </h3>
+                    <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-violet-300/10 bg-[#100b1d]">
+                      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <SlidersHorizontal className="h-4 w-4 text-[#A78BFA]" />
+                          <div>
+                            <div className="text-sm font-semibold text-white">Equalizer &amp; Quality</div>
+                            <div className="text-xs text-zinc-400">
+                              Adjust in the player dock or header controls
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {nativeAndroid && (
+                        <div className="px-4 py-3.5">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                                <BatteryCharging className="h-4 w-4 text-[#A78BFA]" />
+                                Background Playback
+                              </div>
+                              <p className="mt-0.5 text-xs text-zinc-400">
+                                {batteryIgnored
+                                  ? 'Unrestricted battery active for screen-off audio.'
+                                  : 'Allow unrestricted mode so Android never stops music.'}
+                              </p>
+                            </div>
+                            {batteryIgnored ? (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#8B5CF6]/20 px-2.5 py-1 text-[11px] font-bold text-[#DDD6FE]">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Active
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={batteryBusy}
+                                onClick={async () => {
+                                  setBatteryBusy(true);
+                                  try {
+                                    await requestBatteryOptimizationExemption();
+                                    const ignored = await isBatteryOptimizationIgnored();
+                                    setBatteryIgnored(ignored);
+                                  } finally {
+                                    setBatteryBusy(false);
+                                  }
+                                }}
+                                className="musickk-glow-btn shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {batteryBusy ? 'Opening…' : 'Enable'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
-                  ))
-                )}
-              </div>
-            )}
-          </section>
+                  </div>
 
-          <section>
-            <h3 className="mb-2 text-sm font-bold text-white">Your music taste</h3>
-            <p className="mb-2 text-xs text-zinc-400">Your mixes adapt as you listen, replay and save tracks.</p>
-            <div className="flex flex-wrap gap-2">
-              {preferredLanguages.slice(0, 8).map((item, idx) => <span key={`lang-${item}-${idx}`} className="rounded-md bg-[#26382d] px-2.5 py-1 text-xs text-[#b7f4ca]">{item}</span>)}
-              {favoriteArtists.slice(0, 8).map((item, idx) => <span key={`artist-${item}-${idx}`} className="rounded-md bg-[#29292f] px-2.5 py-1 text-xs text-zinc-200">{item}</span>)}
-              {preferredMoods.slice(0, 5).map((item, idx) => <span key={`mood-${item}-${idx}`} className="rounded-md bg-[#29292f] px-2.5 py-1 text-xs text-zinc-300">{item}</span>)}
-              {!preferredLanguages.length && !favoriteArtists.length && !preferredMoods.length && <span className="text-xs text-zinc-500">Your taste profile is still learning. Play and like a few songs to shape it.</span>}
+                  {(onClearCache || onResetEverything) && (
+                    <div>
+                      <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                        Data &amp; Reset
+                      </h3>
+                      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-violet-300/10 bg-[#100b1d]">
+                        {onClearCache && (
+                          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-white">Clear Cache &amp; Refresh</div>
+                              <div className="text-xs text-zinc-400">Reset mixes, AI tags &amp; search history</div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={resetBusy !== 'none'}
+                              onClick={async () => {
+                                setResetBusy('cache');
+                                try {
+                                  await onClearCache();
+                                } finally {
+                                  setResetBusy('none');
+                                }
+                              }}
+                              className="shrink-0 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-50"
+                            >
+                              {resetBusy === 'cache' ? 'Clearing…' : 'Clear Cache'}
+                            </button>
+                          </div>
+                        )}
+                        {onResetEverything && (
+                          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <Trash2 className="h-4 w-4 shrink-0 text-rose-400" />
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-white">Clear Everything &amp; Reset</div>
+                                <div className="text-xs text-zinc-400">Wipe library, history, taste, downloads &amp; cache</div>
+                              </div>
+                            </div>
+                            {!confirmClearAll ? (
+                              <button
+                                type="button"
+                                disabled={resetBusy !== 'none'}
+                                onClick={() => setConfirmClearAll(true)}
+                                className="shrink-0 rounded-full border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                              >
+                                Clear Everything
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={resetBusy !== 'none'}
+                                  onClick={() => setConfirmClearAll(false)}
+                                  className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-zinc-200 hover:bg-white/20"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={resetBusy !== 'none'}
+                                  onClick={async () => {
+                                    setResetBusy('all');
+                                    try {
+                                      await onResetEverything();
+                                      setConfirmClearAll(false);
+                                      onClose();
+                                    } finally {
+                                      setResetBusy('none');
+                                    }
+                                  }}
+                                  className="rounded-full bg-rose-500 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-rose-400"
+                                >
+                                  {resetBusy === 'all' ? 'Resetting…' : 'Confirm Reset'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {profilePane === 'cloud' && (
+                <section className="rounded-2xl border border-violet-300/12 bg-[#100b1d] p-4">
+                  {user ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-bold text-white">{user.displayName || currentName}</h3>
+                          <p className="truncate text-xs text-zinc-300">{user.email || user.uid}</p>
+                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                            Last synced: <span className="font-semibold text-zinc-200">{formatSyncTimestamp(lastSyncedAtMs)}</span>
+                            {pendingQueueCount > 0 ? ` · ${pendingQueueCount} change queued` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void onManualSync()}
+                            disabled={syncState === 'syncing' || !isOnline}
+                            className="musickk-glow-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
+                            {syncState === 'syncing' ? 'Syncing' : 'Sync Now'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setAuthLoading(true);
+                                setAuthError('');
+                                await logOut();
+                              } catch (e: unknown) {
+                                setAuthError(toFriendlyAuthError(e));
+                              } finally {
+                                setAuthLoading(false);
+                              }
+                            }}
+                            disabled={authLoading}
+                            className="rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-50"
+                          >
+                            Sign Out
+                          </button>
+                        </div>
+                      </div>
+
+                      {syncState === 'migration-pending' && onReviewMigration && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                          <span>Review local vs cloud merge before syncing.</span>
+                          <button
+                            type="button"
+                            onClick={onReviewMigration}
+                            className="shrink-0 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-extrabold text-black"
+                          >
+                            Review Merge
+                          </button>
+                        </div>
+                      )}
+
+                      {isPasswordProvider && !user.emailVerified && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 p-2.5 text-[11px] text-zinc-300">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Mail className="h-3.5 w-3.5 text-amber-300" />
+                            Email not verified yet.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setAuthLoading(true);
+                                await resendVerificationEmail();
+                                setAuthNotice('Verification email sent!');
+                              } catch (err) {
+                                setAuthError(toFriendlyAuthError(err));
+                              } finally {
+                                setAuthLoading(false);
+                              }
+                            }}
+                            disabled={authLoading || !isOnline}
+                            className="font-bold text-[#A78BFA] hover:underline disabled:opacity-50"
+                          >
+                            Resend verification
+                          </button>
+                        </div>
+                      )}
+
+                      {!isOnline && (
+                        <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-200" role="status">
+                          You are offline. MusicKK works locally and will sync automatically when back online.
+                        </p>
+                      )}
+
+                      {syncError && (
+                        <p className="rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-300" role="alert">
+                          {syncError}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-white">Sync Across Devices</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                          Guest Mode keeps everything saved on this device. Sign in anytime to sync playlists, likes, and stats.
+                        </p>
+                      </div>
+
+                      {!isOnline && (
+                        <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-200" role="status">
+                          Offline mode active — connect to sign in.
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => void handleGoogleSignIn()}
+                        disabled={authLoading || !isOnline}
+                        className="flex w-full items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-xs font-extrabold text-black hover:bg-zinc-200 disabled:opacity-50"
+                      >
+                        {authLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+                          </svg>
+                        )}
+                        Continue with Google
+                      </button>
+
+                      <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/40 p-1 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => { setAuthTab('signin'); setAuthError(''); setAuthNotice(''); }}
+                          className={`rounded-lg py-1.5 transition-colors ${authTab === 'signin' ? 'bg-[#22193a] text-white' : 'text-zinc-400 hover:text-white'}`}
+                        >
+                          Sign In
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setAuthTab('register'); setAuthError(''); setAuthNotice(''); }}
+                          className={`rounded-lg py-1.5 transition-colors ${authTab === 'register' ? 'bg-[#22193a] text-white' : 'text-zinc-400 hover:text-white'}`}
+                        >
+                          Create
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setAuthTab('reset'); setAuthError(''); setAuthNotice(''); }}
+                          className={`rounded-lg py-1.5 transition-colors ${authTab === 'reset' ? 'bg-[#22193a] text-white' : 'text-zinc-400 hover:text-white'}`}
+                        >
+                          Reset
+                        </button>
+                      </div>
+
+                      {authTab === 'signin' && (
+                        <form onSubmit={handleEmailSignIn} className="space-y-2.5">
+                          <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Email address"
+                            aria-label="Sign in email"
+                            autoComplete="email"
+                            className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400/60 focus:outline-none"
+                          />
+                          <input
+                            type="password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Password"
+                            aria-label="Sign in password"
+                            autoComplete="current-password"
+                            className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400/60 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={authLoading || !isOnline}
+                            className="musickk-glow-btn w-full rounded-full px-4 py-2.5 text-xs font-extrabold disabled:opacity-50"
+                          >
+                            {authLoading ? 'Signing in…' : 'Sign in with Email'}
+                          </button>
+                        </form>
+                      )}
+
+                      {authTab === 'register' && (
+                        <form onSubmit={handleRegister} className="space-y-2.5">
+                          <input
+                            type="text"
+                            value={regName}
+                            onChange={(e) => setRegName(e.target.value)}
+                            placeholder="Display name (optional)"
+                            aria-label="Display name"
+                            maxLength={80}
+                            className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400/60 focus:outline-none"
+                          />
+                          <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Email address"
+                            aria-label="Registration email"
+                            autoComplete="email"
+                            className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400/60 focus:outline-none"
+                          />
+                          <input
+                            type="password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Password (min 6 characters)"
+                            aria-label="Registration password"
+                            autoComplete="new-password"
+                            className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400/60 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={authLoading || !isOnline}
+                            className="musickk-glow-btn w-full rounded-full px-4 py-2.5 text-xs font-extrabold disabled:opacity-50"
+                          >
+                            {authLoading ? 'Creating account…' : 'Create Account & Link Library'}
+                          </button>
+                        </form>
+                      )}
+
+                      {authTab === 'reset' && (
+                        <form onSubmit={handleResetPassword} className="space-y-2.5">
+                          <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Account email address"
+                            aria-label="Password reset email"
+                            autoComplete="email"
+                            className="w-full rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-violet-400/60 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={authLoading || !isOnline}
+                            className="w-full rounded-full bg-white/12 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-white/20 disabled:opacity-50"
+                          >
+                            {authLoading ? 'Sending…' : 'Send Reset Link'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+
+                  {authError && (
+                    <p className="mt-2.5 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-300" role="alert">
+                      {authError}
+                    </p>
+                  )}
+                  {authNotice && (
+                    <p className="mt-2.5 rounded-xl bg-[#8B5CF6]/20 px-3 py-2 text-xs text-[#DDD6FE]" role="status">
+                      {authNotice}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {profilePane === 'backups' && (
+                <section className="space-y-3 rounded-2xl border border-violet-300/12 bg-[#100b1d] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-white">Local Snapshots</h3>
+                      <p className="text-xs text-zinc-400">
+                        Automatic backups save before merges and account switches.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onCreateBackup}
+                      className="musickk-glow-btn shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold"
+                    >
+                      Save Backup
+                    </button>
+                  </div>
+
+                  {backups.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-zinc-500">
+                      No local snapshots saved yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {backups.map((bak) => (
+                        <div
+                          key={bak.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-black/35 p-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-zinc-100">{bak.reason}</p>
+                            <p className="text-[11px] text-zinc-400">
+                              {new Date(bak.createdAtMs).toLocaleString()} · {bak.summary.playlists} playlists · {bak.summary.likedSongs} liked
+                            </p>
+                          </div>
+                          {confirmRestoreId === bak.id ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onRestoreBackup(bak.id);
+                                setConfirmRestoreId(null);
+                              }}
+                              className="shrink-0 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-extrabold text-black"
+                            >
+                              Confirm
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRestoreId(bak.id)}
+                              className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-white/20"
+                            >
+                              Restore
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
-          </section>
-
-          <div className="flex flex-wrap gap-2 border-t border-white/[0.08] pt-4">
-            <button type="button" onClick={onEditPreferences} className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#1DB954] px-4 py-2.5 text-xs font-extrabold text-black hover:bg-[#1ed760]"><UserRound className="h-4 w-4" /> Edit profile &amp; taste</button>
-            <button type="button" onClick={onClose} className="rounded-full bg-[#2a2a30] px-4 py-2.5 text-xs font-bold text-zinc-200 hover:bg-[#35353c]">Done</button>
-          </div>
-          <p className="text-[10px] leading-relaxed text-zinc-500">MusicKK saves everything locally first. Cloud accounts only sync durable playlists, favourites, stats, and preferences — never temporary stream URLs.</p>
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

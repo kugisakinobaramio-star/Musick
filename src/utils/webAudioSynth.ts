@@ -112,7 +112,11 @@ class HarmoniaAudioEngine {
 
     const mood =
       track.synthMood ||
-      (track.language === 'Hindi' ? 'hindi' : track.language === 'J-Pop' ? 'jpop' : 'synthwave');
+      (track.language === 'Hindi'
+        ? 'hindi'
+        : track.language === 'Japanese' || track.language === 'J-Pop'
+          ? 'jpop'
+          : 'synthwave');
     const bpm = track.bpm || 105;
     const stepMs = Math.max(210, Math.round(60_000 / bpm / 2));
 

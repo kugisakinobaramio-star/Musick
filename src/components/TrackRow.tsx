@@ -2,6 +2,7 @@ import { Heart, ListPlus, Play, Plus, Video } from 'lucide-react';
 import type { Track } from '../types/music';
 import { extractPrimaryArtistName } from '../utils/artistProfile';
 import { formatPlayCount, formatTime, hasFullAudioStream } from '../utils/playerEngine';
+import { getDisplayTrackMeta } from '../utils/trackMetadata';
 import { CoverImage } from './CoverImage';
 import { DownloadButton } from './DownloadButton';
 
@@ -40,6 +41,7 @@ export function TrackRow({
 }: TrackRowProps) {
   const playLabel = formatPlayCount(track.playCount);
   const primaryArtist = extractPrimaryArtistName(track.artist);
+  const displayMeta = getDisplayTrackMeta(track);
   const sourceLabel =
     track.sourceAvailability === 'metadata' || track.metadataOnly
       ? 'Catalogue info only · source not confirmed'
@@ -52,19 +54,19 @@ export function TrackRow({
     ? sourceLabel + ' · ' + track.sourceProvider
     : sourceLabel;
   const secondaryMetaParts = [
-    track.albumName,
-    track.language || '',
+    displayMeta.album && displayMeta.album !== 'Untitled Track' ? displayMeta.album : '',
+    track.language && track.language !== 'Other' ? track.language : '',
     playLabel ? `${playLabel} plays` : '',
   ].filter(Boolean);
 
   return (
     <div
       data-current={isCurrent ? 'true' : 'false'}
-      className="harmonia-track-row group grid grid-cols-[20px_40px_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-xl px-2 py-2.5 sm:grid-cols-[24px_40px_minmax(0,1fr)_auto] sm:gap-2 sm:rounded-lg sm:py-2"
+      className="harmonia-track-row group grid grid-cols-[20px_44px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 rounded-xl px-2 py-2.5 sm:grid-cols-[24px_44px_minmax(0,1fr)_auto] sm:gap-2.5 sm:rounded-lg sm:py-2"
     >
       <div className="font-mono-num text-center text-xs font-medium text-zinc-400">
         {isCurrent && isPlaying ? (
-          <span className="text-[#1DB954]" aria-label="Now playing">
+          <span className="text-[#A78BFA]" aria-label="Now playing">
             ♫
           </span>
         ) : (
@@ -75,12 +77,12 @@ export function TrackRow({
       <button
         type="button"
         onClick={onPlay}
-        aria-label={`Play ${track.name}`}
-        className="relative h-11 w-11 overflow-hidden rounded bg-black"
+        aria-label={`Play ${displayMeta.title}`}
+        className="relative h-11 w-11 overflow-hidden rounded-lg bg-black"
       >
         <CoverImage
           src={track.image}
-          alt={track.name}
+          alt={displayMeta.title}
           className="h-full w-full object-cover"
         />
         <span className="absolute inset-0 grid place-items-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100">
@@ -91,27 +93,31 @@ export function TrackRow({
       <div className="min-w-0">
         <button type="button" onClick={onPlay} className="block w-full min-w-0 text-left focus:outline-none">
           <div
+            title={track.name}
             className={`truncate text-sm font-semibold ${
-              isCurrent ? 'text-[#1DB954]' : 'text-white'
+              isCurrent ? 'text-[#A78BFA]' : 'text-white'
             }`}
           >
-            {track.name}
+            {displayMeta.title}
           </div>
         </button>
-        <div className="flex min-w-0 items-center truncate text-xs text-zinc-400">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-400">
           {onOpenArtistName && primaryArtist && primaryArtist !== 'Unknown Artist' ? (
             <button
               type="button"
               onClick={() => onOpenArtistName(primaryArtist)}
-              className="shrink-0 truncate font-medium text-zinc-300 hover:text-white hover:underline focus:outline-none"
+              className="max-w-[60%] shrink-0 truncate font-medium text-zinc-300 hover:text-white hover:underline focus:outline-none"
             >
-              {track.artist}
+              {displayMeta.artist}
             </button>
           ) : (
-            <span className="truncate">{track.artist}</span>
+            <span className="max-w-[60%] shrink-0 truncate">{displayMeta.artist}</span>
           )}
           {secondaryMetaParts.length > 0 && (
-            <span className="truncate text-zinc-400">{` · ${secondaryMetaParts.join(' · ')}`}</span>
+            <>
+              <span aria-hidden="true" className="shrink-0 text-zinc-500">·</span>
+              <span className="min-w-0 truncate text-zinc-400">{secondaryMetaParts.join(' · ')}</span>
+            </>
           )}
         </div>
         <div
@@ -145,10 +151,11 @@ export function TrackRow({
         )}
       </div>
 
-      <div className="col-start-2 col-span-2 flex w-full items-center justify-end gap-1 border-t border-white/[0.045] pt-1 sm:col-start-4 sm:col-span-1 sm:w-auto sm:gap-1.5 sm:border-0 sm:pt-0">
-        <span className="mr-1 hidden font-mono-num text-xs text-zinc-400 sm:inline">
+      <div className="col-start-2 col-span-2 flex w-full items-center justify-between gap-1 border-t border-white/[0.045] pt-1 sm:col-start-4 sm:col-span-1 sm:w-auto sm:justify-end sm:gap-1.5 sm:border-0 sm:pt-0">
+        <span className="font-mono-num text-[11px] text-zinc-500 sm:mr-1 sm:text-xs sm:text-zinc-400">
           {track.duration > 0 ? formatTime(track.duration) : '—'}
         </span>
+        <div className="flex items-center gap-1 sm:gap-1.5">
 
         <DownloadButton
           trackName={track.name}
@@ -165,7 +172,7 @@ export function TrackRow({
           onClick={onToggleLike}
           aria-label={isLiked ? `Remove ${track.name} from liked songs` : `Like ${track.name}`}
           className={`grid h-8 w-8 place-items-center rounded-full transition-colors hover:bg-white/10 ${
-            isLiked ? 'text-[#1DB954]' : 'text-zinc-400 hover:text-white'
+            isLiked ? 'text-[#A78BFA]' : 'text-zinc-400 hover:text-white'
           }`}
         >
           <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
@@ -200,6 +207,7 @@ export function TrackRow({
         >
           <Video className="h-4 w-4" />
         </button>
+        </div>
       </div>
     </div>
   );

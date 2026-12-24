@@ -1,7 +1,10 @@
-import { ArrowDown, ArrowUp, Mic2, Play, Trash2, X } from 'lucide-react';
-import type { LyricLine, RightPanelMode, Track } from '../types/music';
+import { ArrowDown, ArrowUp, ListPlus, Mic2, Play, Radio, Sparkles, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { LyricLine, MusicRegion, RightPanelMode, Track } from '../types/music';
+import { fetchAiTrackInsights, type AiInsightsResponse } from '../utils/aiApi';
 import { extractPrimaryArtistName } from '../utils/artistProfile';
 import { resolveActiveLyricPair } from '../utils/playerEngine';
+import { formatTrackArtist, formatTrackTitle } from '../utils/trackMetadata';
 import { CoverImage } from './CoverImage';
 import { DownloadButton } from './DownloadButton';
 
@@ -9,7 +12,9 @@ interface RightPanelProps {
   mode: RightPanelMode;
   onChangeMode: (mode: RightPanelMode) => void;
   currentTrack: Track | null;
+  isPlaying?: boolean;
   queue: Track[];
+  suggestedTracks?: Track[];
   currentIndex: number;
   lyrics: LyricLine[];
   currentTime: number;
@@ -22,14 +27,22 @@ interface RightPanelProps {
   onRemoveIndex: (idx: number) => void;
   onMoveItem: (fromIdx: number, toIdx: number) => void;
   onClearQueue: () => void;
+  onSaveQueueAsPlaylist?: () => void;
   onOpenArtistName?: (artistName: string) => void;
+  region?: MusicRegion;
+  autoRadioEnabled?: boolean;
+  onToggleAutoRadio?: () => void;
+  onStartAiRadio?: (track: Track) => void;
+  onPlayTrack?: (track: Track) => void;
 }
 
 export function RightPanel({
   mode,
   onChangeMode,
   currentTrack,
+  isPlaying = false,
   queue,
+  suggestedTracks = [],
   currentIndex,
   lyrics,
   currentTime,
@@ -42,8 +55,37 @@ export function RightPanel({
   onRemoveIndex,
   onMoveItem,
   onClearQueue,
+  onSaveQueueAsPlaylist,
   onOpenArtistName,
+  region = 'IN',
+  autoRadioEnabled = true,
+  onToggleAutoRadio,
+  onStartAiRadio,
+  onPlayTrack,
 }: RightPanelProps) {
+  const [insights, setInsights] = useState<AiInsightsResponse | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState('');
+
+  useEffect(() => {
+    setInsights(null);
+    setInsightsError('');
+  }, [currentTrack?.id]);
+
+  const handleLoadInsights = async () => {
+    if (!currentTrack) return;
+    setInsightsLoading(true);
+    setInsightsError('');
+    try {
+      const res = await fetchAiTrackInsights(currentTrack, region);
+      setInsights(res);
+    } catch (err) {
+      setInsightsError(err instanceof Error ? err.message : 'Could not load AI insights.');
+    } finally {
+      setInsightsLoading(false);
+    }
+  };
+
   if (mode === 'closed') return null;
 
   const pair = resolveActiveLyricPair(lyrics, currentTime, duration);
@@ -59,17 +101,17 @@ export function RightPanel({
       />
       <aside
         aria-label={mode === 'queue' ? 'Playback queue panel' : 'Now playing panel'}
-        className="fixed inset-y-2 right-2 z-40 flex w-[300px] flex-col rounded-lg bg-[#121212] p-3.5 shadow-2xl xl:static xl:h-full xl:shadow-none"
+        className="harmonia-sidebar fixed inset-y-2 right-2 z-40 flex w-[300px] flex-col rounded-xl p-3.5 shadow-2xl xl:static xl:h-full xl:shadow-none"
       >
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex gap-1.5">
+        <div className="flex rounded-full border border-violet-300/12 bg-[#0a0713] p-0.5">
           <button
             type="button"
             onClick={() => onChangeMode('nowplaying')}
             className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
               mode === 'nowplaying'
-                ? 'bg-white text-black'
-                : 'bg-[#202024] text-zinc-300 hover:bg-[#2a2a2f]'
+                ? 'bg-[#8B5CF6]/25 text-[#EDE9FE] ring-1 ring-violet-400/35'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             Now Playing
@@ -79,8 +121,8 @@ export function RightPanel({
             onClick={() => onChangeMode('queue')}
             className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
               mode === 'queue'
-                ? 'bg-white text-black'
-                : 'bg-[#202024] text-zinc-300 hover:bg-[#2a2a2f]'
+                ? 'bg-[#8B5CF6]/25 text-[#EDE9FE] ring-1 ring-violet-400/35'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             Queue ({queue.length})
@@ -104,26 +146,29 @@ export function RightPanel({
               <div className="overflow-hidden rounded-lg bg-black shadow-lg">
                 <CoverImage
                   src={currentTrack.image}
-                  alt={currentTrack.name}
+                  alt={formatTrackTitle(currentTrack.name, currentTrack.artist, currentTrack.albumName)}
                   className="aspect-square w-full object-cover"
                 />
               </div>
 
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-lg font-extrabold text-white">
-                    {currentTrack.name}
+                  <h2 className="truncate text-lg font-extrabold text-white" title={currentTrack.name}>
+                    {formatTrackTitle(currentTrack.name, currentTrack.artist, currentTrack.albumName)}
                   </h2>
                   {onOpenArtistName ? (
                     <button
                       type="button"
                       onClick={() => onOpenArtistName(extractPrimaryArtistName(currentTrack.artist))}
                       className="block max-w-full truncate text-left text-sm text-zinc-300 hover:text-white hover:underline"
+                      title={currentTrack.artist}
                     >
-                      {currentTrack.artist}
+                      {formatTrackArtist(currentTrack.artist)}
                     </button>
                   ) : (
-                    <p className="truncate text-sm text-zinc-400">{currentTrack.artist}</p>
+                    <p className="truncate text-sm text-zinc-400" title={currentTrack.artist}>
+                      {formatTrackArtist(currentTrack.artist)}
+                    </p>
                   )}
                   <p className="mt-0.5 truncate text-xs text-zinc-500">
                     {currentTrack.albumName}
@@ -159,13 +204,13 @@ export function RightPanel({
               </div>
 
               {/* Compact Lyrics Preview Card */}
-              <div className="rounded-lg bg-[#1c1c20] p-3.5">
+              <div className="rounded-xl border border-violet-300/10 bg-[#151024] p-3.5">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-xs font-bold text-white">Synced Lyrics</span>
                   <button
                     type="button"
                     onClick={onOpenFullLyrics}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1DB954] hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#A78BFA] hover:text-[#DDD6FE] hover:underline"
                   >
                     <Mic2 className="h-3 w-3" />
                     Expand
@@ -180,7 +225,7 @@ export function RightPanel({
               </div>
 
               {nextTrack && (
-                <div className="rounded-lg bg-[#1c1c20] p-3">
+                <div className="rounded-xl border border-violet-300/10 bg-[#151024] p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-xs font-bold text-white">Next in queue</span>
                     <button
@@ -198,48 +243,189 @@ export function RightPanel({
                   >
                     <CoverImage
                       src={nextTrack.image}
-                      alt={nextTrack.name}
+                      alt={formatTrackTitle(nextTrack.name, nextTrack.artist, nextTrack.albumName)}
                       className="h-10 w-10 shrink-0 rounded object-cover"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-bold text-white">
-                        {nextTrack.name}
+                      <div className="truncate text-xs font-bold text-white" title={nextTrack.name}>
+                        {formatTrackTitle(nextTrack.name, nextTrack.artist, nextTrack.albumName)}
                       </div>
-                      <div className="truncate text-[11px] text-zinc-400">
-                        {nextTrack.artist}
+                      <div className="truncate text-[11px] text-zinc-400" title={nextTrack.artist}>
+                        {formatTrackArtist(nextTrack.artist)}
                       </div>
                     </div>
                   </button>
                 </div>
               )}
+
+              {/* AI DJ Radio & Track Insights */}
+              <div className="space-y-2.5 rounded-xl border border-violet-400/20 bg-gradient-to-br from-[#1b1233] to-[#110c20] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DDD6FE]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
+                    Track Companion
+                  </span>
+                  {onToggleAutoRadio && (
+                    <button
+                      type="button"
+                      onClick={onToggleAutoRadio}
+                      aria-pressed={autoRadioEnabled}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                        autoRadioEnabled
+                          ? 'bg-[#8B5CF6]/30 text-[#EDE9FE]'
+                          : 'bg-white/10 text-zinc-400'
+                      }`}
+                    >
+                      Auto Radio {autoRadioEnabled ? 'ON' : 'OFF'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex gap-1.5">
+                  {onStartAiRadio && (
+                    <button
+                      type="button"
+                      onClick={() => onStartAiRadio(currentTrack)}
+                      className="musickk-glow-btn inline-flex flex-1 items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-extrabold"
+                    >
+                      <Radio className="h-3 w-3" />
+                      Radio Mix
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={insightsLoading}
+                    onClick={() => void handleLoadInsights()}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-full border border-violet-300/20 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-white/15 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3 w-3 text-[#A78BFA]" />
+                    {insightsLoading ? 'Loading…' : 'Insights'}
+                  </button>
+                </div>
+
+                {insightsError && (
+                  <p className="text-[11px] text-amber-200">{insightsError}</p>
+                )}
+
+                {insights && (
+                  <div className="space-y-2 border-t border-white/10 pt-2">
+                    <p className="text-xs leading-relaxed text-zinc-200">{insights.story}</p>
+                    <p className="text-[11px] text-[#C4B5FD]">
+                      {insights.mood} · {insights.energy} · Best for {insights.bestMoment}
+                    </p>
+                    {insights.similarTracks.length > 0 && onPlayTrack && (
+                      <div className="space-y-1 pt-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Similar playable picks</div>
+                        {insights.similarTracks.map((sim) => (
+                          <button
+                            key={sim.id}
+                            type="button"
+                            onClick={() => onPlayTrack(sim)}
+                            className="flex w-full items-center gap-2 rounded-lg p-1 text-left hover:bg-white/[0.08]"
+                          >
+                            <CoverImage src={sim.image} alt={formatTrackTitle(sim.name, sim.artist, sim.albumName)} className="h-7 w-7 shrink-0 rounded object-cover" />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[11px] font-semibold text-white" title={sim.name}>
+                                {formatTrackTitle(sim.name, sim.artist, sim.albumName)}
+                              </div>
+                              <div className="truncate text-[10px] text-zinc-400" title={sim.artist}>
+                                {formatTrackArtist(sim.artist)}
+                              </div>
+                            </div>
+                            <Play className="h-3 w-3 shrink-0 text-[#A78BFA]" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </>
           ) : (
-            <div className="rounded-lg bg-[#1c1c20] p-4 text-xs text-zinc-400">
-              Pick any track to see album art, synced lyrics, and what is up next.
+            <div className="space-y-3">
+              <div className="rounded-xl border border-violet-300/10 bg-gradient-to-br from-[#191130] to-[#0f0b1c] p-3.5">
+                <div className="text-xs font-extrabold text-white">Ready to play</div>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+                  Pick a song below for synced lyrics, track stories, and seamless queue controls.
+                </p>
+              </div>
+              {suggestedTracks.length > 0 && onPlayTrack && (
+                <div className="space-y-1">
+                  <div className="px-1 text-[11px] font-bold text-zinc-400">Quick starters</div>
+                  {suggestedTracks.slice(0, 6).map((track) => {
+                    const cleanTitle = formatTrackTitle(track.name, track.artist, track.albumName);
+                    const cleanArtist = formatTrackArtist(track.artist);
+                    return (
+                      <button
+                        key={`starter-${track.id}`}
+                        type="button"
+                        onClick={() => onPlayTrack(track)}
+                        className="group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-white/[0.07]"
+                      >
+                        <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-black">
+                          <CoverImage
+                            src={track.image}
+                            alt={cleanTitle}
+                            className="h-full w-full object-cover"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 grid place-items-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current text-white" />
+                          </span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold text-white" title={track.name}>
+                            {cleanTitle}
+                          </div>
+                          <div className="truncate text-[11px] text-zinc-400" title={track.artist}>
+                            {cleanArtist}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-400">
               {queue.length} {queue.length === 1 ? 'track' : 'tracks'}
             </span>
             {queue.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearQueue}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold text-zinc-400 hover:bg-white/10 hover:text-white"
-              >
-                <Trash2 className="h-3 w-3" />
-                Clear
-              </button>
+              <div className="flex items-center gap-1">
+                {onSaveQueueAsPlaylist && (
+                  <button
+                    type="button"
+                    onClick={onSaveQueueAsPlaylist}
+                    aria-label="Save queue as playlist"
+                    title="Save queue as playlist"
+                    className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-1 text-[11px] font-bold text-[#DDD6FE] hover:bg-[#8B5CF6]/25 hover:text-white"
+                  >
+                    <ListPlus className="h-3 w-3" />
+                    Save
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClearQueue}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold text-zinc-400 hover:bg-white/10 hover:text-white"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clear
+                </button>
+              </div>
             )}
           </div>
 
           <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
             {queue.length === 0 ? (
-              <div className="rounded-lg bg-[#1c1c20] p-4 text-xs text-zinc-400">
+              <div className="rounded-xl border border-violet-300/10 bg-[#151024] p-4 text-xs text-zinc-400">
                 Queue is empty. Play a song or playlist to queue tracks.
               </div>
             ) : (
@@ -248,8 +434,8 @@ export function RightPanel({
                 return (
                   <div
                     key={`${track.id}-${idx}`}
-                    className={`group flex items-center gap-2 rounded-md p-1.5 transition-colors ${
-                      isNow ? 'bg-white/10' : 'hover:bg-white/[0.06]'
+                    className={`group flex items-center gap-2 rounded-xl p-1.5 transition-colors ${
+                      isNow ? 'bg-[#8B5CF6]/18 ring-1 ring-violet-400/25' : 'hover:bg-white/[0.06]'
                     }`}
                   >
                     <button
@@ -257,20 +443,35 @@ export function RightPanel({
                       onClick={() => onPlayIndex(idx)}
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
-                      <CoverImage
-                        src={track.image}
-                        alt={track.name}
-                        className="h-10 w-10 shrink-0 rounded object-cover"
-                      />
+                      <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg">
+                        <CoverImage
+                          src={track.image}
+                          alt={formatTrackTitle(track.name, track.artist, track.albumName)}
+                          className="h-full w-full object-cover"
+                        />
+                        {isNow && isPlaying && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 flex items-end justify-center gap-[2px] bg-black/50 pb-2.5"
+                          >
+                            <span className="musickk-eq-bar h-3.5 w-[2.5px] rounded-full bg-[#C4B5FD]" />
+                            <span className="musickk-eq-bar h-3.5 w-[2.5px] rounded-full bg-white" />
+                            <span className="musickk-eq-bar h-3.5 w-[2.5px] rounded-full bg-[#A78BFA]" />
+                          </span>
+                        )}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div
+                          title={track.name}
                           className={`truncate text-xs font-bold ${
-                            isNow ? 'text-[#1DB954]' : 'text-white'
+                            isNow ? 'text-[#DDD6FE]' : 'text-white'
                           }`}
                         >
-                          {track.name}
+                          {formatTrackTitle(track.name, track.artist, track.albumName)}
                         </div>
-                        <div className="truncate text-[11px] text-zinc-400">{track.artist}</div>
+                        <div className="truncate text-[11px] text-zinc-400" title={track.artist}>
+                          {formatTrackArtist(track.artist)}
+                        </div>
                       </div>
                     </button>
 

@@ -1,11 +1,24 @@
-import { ArrowDown, Clock, Heart, ListPlus, Loader2, Play, Plus, Search, Shuffle, Video } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Clock,
+  Heart,
+  ListPlus,
+  Play,
+  Plus,
+  Search,
+  Shuffle,
+  Video,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import type { CollectionTarget, Track } from '../types/music';
 import { extractPrimaryArtistName } from '../utils/artistProfile';
 import { isCollectionFullyDownloaded } from '../utils/offlineStore';
 import { formatTime, sortTracks } from '../utils/playerEngine';
+import { getDisplayTrackMeta } from '../utils/trackMetadata';
 import { CoverImage } from './CoverImage';
-import { DownloadButton } from './DownloadButton';
+import { DownloadButton, DownloadGlyph } from './DownloadButton';
 import { SuggestedMusic } from './SuggestedMusic';
 
 interface CollectionViewProps {
@@ -23,6 +36,9 @@ interface CollectionViewProps {
   onAddToPlaylist: (track: Track) => void;
   onOpenVideo: (track: Track) => void;
   onOpenArtistName?: (artistName: string) => void;
+  isUserEditable?: boolean;
+  onMoveTrack?: (fromIndex: number, toIndex: number) => void;
+  onRemoveTrack?: (removeIndex: number) => void;
   suggestionCandidates: Track[];
 }
 
@@ -41,10 +57,14 @@ export function CollectionView({
   onAddToPlaylist,
   onOpenVideo,
   onOpenArtistName,
+  isUserEditable = false,
+  onMoveTrack,
+  onRemoveTrack,
   suggestionCandidates,
 }: CollectionViewProps) {
   const [filterText, setFilterText] = useState('');
   const [sortBy, setSortBy] = useState<'default' | 'title' | 'artist' | 'duration'>('default');
+  const [showFilterBar, setShowFilterBar] = useState(false);
 
   const filtered = collection.tracks.filter((t) => {
     const q = filterText.trim().toLowerCase();
@@ -59,6 +79,15 @@ export function CollectionView({
   const sorted = sortTracks(filtered, sortBy);
   const totalSeconds = sorted.reduce((acc, t) => acc + (t.duration || 0), 0);
   const totalMins = Math.round(totalSeconds / 60);
+  const hours = Math.floor(totalMins / 60);
+  const remMins = totalMins % 60;
+  const durationLabel =
+    totalMins <= 0
+      ? ''
+      : hours > 0
+        ? ` · ${hours}h ${remMins}m`
+        : ` · ${totalMins} min`;
+
   const allDownloaded = isCollectionFullyDownloaded(sorted, downloadedIds);
   const hasDownloadable = sorted.some(
     (t) => t.offlineAvailable !== false && t.sourceProvider !== 'Jamendo'
@@ -66,61 +95,74 @@ export function CollectionView({
   const anyDownloading = sorted.some((t) => downloadingIds.has(t.id));
 
   return (
-    <section aria-label={collection.title} className="pb-8">
-      {/* Spotify-style gradient header */}
-      <div className="flex flex-col gap-5 rounded-lg bg-gradient-to-b from-[#232329] to-[#121212] p-5 sm:flex-row sm:items-end">
-        <CoverImage
-          src={collection.image}
-          alt={collection.title}
-          className={`h-40 w-40 shrink-0 object-cover shadow-2xl sm:h-48 sm:w-48 ${
-            collection.kind === 'artist' ? 'rounded-full' : 'rounded-md'
-          }`}
-        />
+    <section aria-label={collection.title} className="mx-auto w-full max-w-5xl pb-12">
+      {/* Full-bleed atmospheric artwork hero matching Screen 6 */}
+      <div className="relative -mx-4 -mt-2 overflow-hidden sm:mx-0 sm:mt-0 sm:rounded-3xl">
+        <div className="absolute inset-0" aria-hidden="true">
+          <CoverImage
+            src={collection.image}
+            alt=""
+            className="h-full w-full scale-105 object-cover object-center opacity-70"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#06040b]/25 via-[#06040b]/70 to-[#06040b]" />
+        </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-            {collection.kind === 'artist'
-              ? 'Artist'
-              : collection.kind === 'liked'
-                ? 'Playlist'
-                : collection.kind}
-          </div>
-          <h1 className="mt-1.5 truncate text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-            {collection.title}
-          </h1>
-          <p className="mt-2 text-sm text-zinc-300">{collection.subtitle}</p>
-          {collection.sourcePageUrl && (
-            <a href={collection.sourcePageUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-xs font-semibold text-[#79e99f] hover:underline">
-              Imported from Spotify · View original playlist
-            </a>
-          )}
-          <p className="mt-1 font-mono-num text-xs text-zinc-400">
-            MusicKK · {sorted.length} {sorted.length === 1 ? 'song' : 'songs'}
-            {totalMins > 0 ? ` · about ${totalMins} min` : ''}
-          </p>
-          {typeof collection.sourceEntriesReceived === 'number' && (
-            <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
-              <span className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-zinc-300">
-                {collection.sourceEntriesReceived} entries received from source
-              </span>
-              <span className="rounded-full border border-[#62f58a]/20 bg-[#62f58a]/[0.07] px-2.5 py-1 text-[#9fffb7]">
-                {collection.matchedTrackCount ?? 0} matched
-              </span>
-              {(collection.unmatchedTrackCount ?? 0) > 0 && (
-                <span className="rounded-full border border-amber-400/20 bg-amber-400/[0.06] px-2.5 py-1 text-amber-200">
-                  {collection.unmatchedTrackCount} metadata only
+        <div className="relative z-10 flex flex-col justify-end px-5 pb-5 pt-28 sm:flex-row sm:items-end sm:gap-6 sm:px-7 sm:pb-7 sm:pt-20">
+          <CoverImage
+            src={collection.image}
+            alt={collection.title}
+            className={`hidden h-40 w-40 shrink-0 object-cover shadow-2xl ring-1 ring-white/15 sm:block ${
+              collection.kind === 'artist' ? 'rounded-full' : 'rounded-2xl'
+            }`}
+          />
+
+          <div className="min-w-0 flex-1">
+            <h1 className="text-3xl font-extrabold tracking-tight text-white drop-shadow sm:text-5xl">
+              {collection.title}
+            </h1>
+            <p className="mt-1.5 font-mono-num text-xs font-medium text-zinc-200/90 sm:text-sm">
+              {sorted.length} {sorted.length === 1 ? 'song' : 'songs'}
+              {durationLabel}
+            </p>
+            {collection.subtitle && (
+              <p className="mt-1 line-clamp-2 max-w-xl text-xs text-zinc-300/80">
+                {collection.subtitle}
+              </p>
+            )}
+            {collection.sourcePageUrl && (
+              <a
+                href={collection.sourcePageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex text-xs font-semibold text-[#A78BFA] hover:underline"
+              >
+                Imported from Spotify · View original
+              </a>
+            )}
+            {typeof collection.sourceEntriesReceived === 'number' && (
+              <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
+                <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-zinc-200">
+                  {collection.sourceEntriesReceived} entries
                 </span>
-              )}
-            </div>
-          )}
+                <span className="rounded-full bg-[#8B5CF6]/25 px-2.5 py-0.5 text-[#DDD6FE]">
+                  {collection.matchedTrackCount ?? 0} matched
+                </span>
+                {(collection.unmatchedTrackCount ?? 0) > 0 && (
+                  <span className="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-amber-200">
+                    {collection.unmatchedTrackCount} metadata only
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {collection.spotifyEmbedUrl && (
-        <div className="mt-5 rounded-lg border border-white/10 bg-[#181818] p-3 sm:p-4">
-          <div className="mb-2 text-sm font-semibold text-white">Listen on Spotify</div>
+        <div className="mt-5 rounded-2xl border border-white/10 bg-[#120d20] p-4">
+          <div className="mb-1 text-sm font-bold text-white">Listen on Spotify</div>
           <p className="mb-3 text-xs leading-relaxed text-zinc-400">
-            Playback is handled by Spotify here. Sign in to Spotify in this browser if the player only offers previews. Full playback availability is controlled by Spotify and your account.
+            Playback is handled by Spotify here. Sign in to Spotify in this browser if the player only offers previews.
           </p>
           <iframe
             title={`Spotify player for ${collection.title}`}
@@ -131,32 +173,16 @@ export function CollectionView({
             allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
             allowFullScreen
             loading="lazy"
-            className="w-full rounded-md"
+            className="w-full rounded-xl"
           />
         </div>
       )}
 
-      {/* Action bar: Emerald Play, Shuffle, Filter & Sort */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="flex items-center gap-3">
+      {/* Action Bar matching Screen 6: Download, Shuffle, Glowing Violet Play, Search/Sort */}
+      <div className="mt-3 flex items-center justify-between gap-3 px-1">
+        <div className="flex items-center gap-3 sm:gap-4">
           {sorted.length > 0 && !collection.spotifyEmbedUrl && (
             <>
-              <button
-                type="button"
-                onClick={() => onPlayList(sorted, 0, false)}
-                aria-label={`Play ${collection.title}`}
-                className="grid h-12 w-12 place-items-center rounded-full bg-[#1DB954] text-black shadow-lg transition-transform hover:scale-105"
-              >
-                <Play className="h-5 w-5 fill-current pl-0.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onPlayList(sorted, 0, true)}
-                aria-label={`Shuffle play ${collection.title}`}
-                className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-zinc-300 transition-colors hover:border-white hover:text-white"
-              >
-                <Shuffle className="h-4 w-4" />
-              </button>
               <button
                 type="button"
                 onClick={() => onDownloadAll(sorted)}
@@ -171,33 +197,62 @@ export function CollectionView({
                         : `Download all songs in ${collection.title}`
                 }
                 aria-pressed={allDownloaded}
-                title={
-                  !hasDownloadable
-                    ? 'These tracks support online listening only'
-                    : allDownloaded
-                      ? 'Downloaded — click to remove'
-                      : 'Download all songs for offline listening'
-                }
-                className={`grid h-9 w-9 place-items-center rounded-full border transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
                   allDownloaded
-                    ? 'border-[#1DB954] bg-[#1DB954] text-black shadow-md'
+                    ? 'bg-[#8B5CF6]/20 text-[#EDE9FE] ring-1 ring-violet-400/45'
                     : anyDownloading
-                      ? 'border-[#1DB954] text-[#1DB954]'
-                      : 'border-white/15 text-zinc-300 hover:border-white hover:text-white'
+                      ? 'bg-[#8B5CF6]/15 text-[#A78BFA]'
+                      : 'border border-white/12 bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1] hover:text-white'
                 }`}
               >
-                {anyDownloading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ArrowDown className="h-4 w-4 stroke-[2.5]" />
-                )}
+                <DownloadGlyph
+                  downloaded={allDownloaded}
+                  downloading={anyDownloading}
+                  className={`h-[17px] w-[17px] ${allDownloaded ? 'text-[#8B5CF6]' : ''}`}
+                />
+                <span>{anyDownloading ? 'Saving…' : allDownloaded ? 'Downloaded' : 'Download all'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onPlayList(sorted, 0, true)}
+                aria-label={`Shuffle play ${collection.title}`}
+                className="grid h-10 w-10 place-items-center rounded-full text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <Shuffle className="h-5 w-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onPlayList(sorted, 0, false)}
+                aria-label={`Play ${collection.title}`}
+                className="musickk-glow-btn grid h-14 w-14 place-items-center rounded-full active:scale-95"
+              >
+                <Play className="h-6 w-6 fill-current pl-0.5" />
               </button>
             </>
           )}
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-md bg-[#202024] px-2.5 py-1.5">
+          <button
+            type="button"
+            onClick={() => setShowFilterBar((prev) => !prev)}
+            aria-label="Filter or sort tracks"
+            className={`grid h-9 w-9 place-items-center rounded-full transition-colors ${
+              showFilterBar || filterText || sortBy !== 'default'
+                ? 'bg-[#8B5CF6]/20 text-[#DDD6FE]'
+                : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
+            }`}
+          >
+            <Search className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {showFilterBar && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-violet-300/12 bg-[#120d20] p-2.5">
+          <div className="flex min-w-[160px] flex-1 items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5">
             <Search className="h-3.5 w-3.5 text-zinc-400" />
             <input
               type="text"
@@ -205,17 +260,16 @@ export function CollectionView({
               onChange={(e) => setFilterText(e.target.value)}
               placeholder="Filter tracks..."
               aria-label="Filter tracks in playlist"
-              className="w-32 bg-transparent text-xs text-white placeholder-zinc-400 focus:outline-none sm:w-44"
+              className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
             />
           </div>
-
           <select
             aria-label="Sort tracks"
             value={sortBy}
             onChange={(e) =>
               setSortBy(e.target.value as 'default' | 'title' | 'artist' | 'duration')
             }
-            className="rounded-md bg-[#202024] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 focus:outline-none"
+            className="rounded-xl bg-black/30 px-3 py-1.5 text-xs font-semibold text-zinc-200 focus:outline-none"
           >
             <option value="default">Custom order</option>
             <option value="title">Title</option>
@@ -223,20 +277,19 @@ export function CollectionView({
             <option value="duration">Duration</option>
           </select>
         </div>
-      </div>
+      )}
 
-      {/* Spotify Track Table */}
+      {/* Clean Minimalist Track List matching Screen 6 */}
       {sorted.length === 0 ? (
-        <div className="mt-6 rounded-lg bg-[#18181b] p-6 text-sm text-zinc-400">
-          No tracks found here yet. Play or like songs to populate this collection.
+        <div className="mt-6 rounded-2xl bg-white/[0.03] p-6 text-sm text-zinc-400">
+          No tracks found here yet. Play or like songs to fill this collection.
         </div>
       ) : (
-        <div className="mt-4">
-          <div className="hidden grid-cols-[32px_minmax(0,1.6fr)_minmax(0,1fr)_76px_184px] items-center gap-3 border-b border-white/[0.08] px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400 md:grid">
+        <div className="mt-5">
+          <div className="hidden grid-cols-[28px_minmax(0,1.6fr)_minmax(0,1fr)_220px] items-center gap-3 border-b border-white/[0.07] px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 md:grid">
             <span className="text-center">#</span>
             <span>Title</span>
-            <span className="hidden md:block">Album</span>
-            <span className="hidden md:block">Lang</span>
+            <span>Album</span>
             <span className="flex items-center justify-end pr-2">
               <Clock className="h-3.5 w-3.5" />
             </span>
@@ -248,51 +301,60 @@ export function CollectionView({
               const isLiked = Boolean(likedMap[track.id]);
               const isDownloaded = downloadedIds.has(track.id);
               const isDownloading = downloadingIds.has(track.id);
+              const meta = getDisplayTrackMeta(track);
+              const canEditOrder = isUserEditable && sortBy === 'default' && !filterText.trim();
               return (
                 <div
                   key={`${collection.id}-${track.id}-${idx}`}
-                  className={`group grid grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-xl px-2 py-3 transition-colors md:grid-cols-[32px_minmax(0,1.6fr)_minmax(0,1fr)_76px_184px] md:gap-3 md:rounded-md md:px-3 md:py-2 ${
-                    isCurrent ? 'bg-white/[0.1]' : 'hover:bg-white/[0.06]'
+                  className={`group flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors md:grid md:grid-cols-[28px_minmax(0,1.6fr)_minmax(0,1fr)_220px] md:px-3 ${
+                    isCurrent ? 'bg-[#8B5CF6]/15' : 'hover:bg-white/[0.06]'
                   }`}
                 >
                   <button
                     type="button"
-                    onClick={() => { if (!collection.spotifyEmbedUrl) onPlayList(sorted, idx); }}
+                    onClick={() => {
+                      if (!collection.spotifyEmbedUrl) onPlayList(sorted, idx);
+                    }}
                     disabled={Boolean(collection.spotifyEmbedUrl)}
-                    className="font-mono-num text-center text-xs text-zinc-400 group-hover:text-white"
-                    aria-label={`Play ${track.name}`}
+                    className="hidden font-mono-num text-center text-xs text-zinc-500 group-hover:text-white md:block"
+                    aria-label={`Play ${meta.title}`}
                   >
                     {isCurrent && isPlaying ? (
-                      <span className="text-[#1DB954]">♫</span>
+                      <span className="text-[#A78BFA]">♫</span>
                     ) : (
                       idx + 1
                     )}
                   </button>
 
-                  <div className="flex w-full min-w-0 items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => { if (!collection.spotifyEmbedUrl) onPlayList(sorted, idx); }}
+                      onClick={() => {
+                        if (!collection.spotifyEmbedUrl) onPlayList(sorted, idx);
+                      }}
                       disabled={Boolean(collection.spotifyEmbedUrl)}
-                      aria-label={`Play ${track.name}`}
-                      className="h-10 w-10 shrink-0 overflow-hidden rounded bg-black"
+                      aria-label={`Play ${meta.title}`}
+                      className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-black ring-1 ring-white/[0.07] md:h-10 md:w-10 md:rounded-lg"
                     >
                       <CoverImage
                         src={track.image}
-                        alt={track.name}
+                        alt={meta.title}
                         className="h-full w-full object-cover"
                       />
                     </button>
                     <div className="min-w-0 flex-1 text-left">
                       <button
                         type="button"
-                        onClick={() => { if (!collection.spotifyEmbedUrl) onPlayList(sorted, idx); }}
+                        onClick={() => {
+                          if (!collection.spotifyEmbedUrl) onPlayList(sorted, idx);
+                        }}
                         disabled={Boolean(collection.spotifyEmbedUrl)}
-                        className={`block max-w-full truncate text-left text-sm font-semibold ${
-                          isCurrent ? 'text-[#1DB954]' : 'text-white'
+                        title={track.name}
+                        className={`block max-w-full truncate text-left text-sm font-bold ${
+                          isCurrent ? 'text-[#A78BFA]' : 'text-white'
                         }`}
                       >
-                        {track.name}
+                        {meta.title}
                       </button>
                       {onOpenArtistName ? (
                         <button
@@ -300,23 +362,19 @@ export function CollectionView({
                           onClick={() => onOpenArtistName(extractPrimaryArtistName(track.artist))}
                           className="block max-w-full truncate text-left text-xs text-zinc-400 hover:text-white hover:underline"
                         >
-                          {track.artist}
+                          {meta.artist}
                         </button>
                       ) : (
-                        <div className="truncate text-xs text-zinc-400">{track.artist}</div>
+                        <div className="truncate text-xs text-zinc-400">{meta.artist}</div>
                       )}
                     </div>
                   </div>
 
                   <div className="hidden truncate text-xs text-zinc-400 md:block">
-                    {track.albumName}
+                    {meta.album}
                   </div>
 
-                  <div className="hidden truncate text-xs text-zinc-400 md:block">
-                    {track.language || 'Vocal'}
-                  </div>
-
-                  <div className="col-start-2 flex w-full items-center justify-end gap-1.5 border-t border-white/[0.05] pt-2 md:col-start-auto md:w-auto md:border-0 md:pt-0">
+                  <div className="flex shrink-0 items-center justify-end gap-1">
                     <DownloadButton
                       trackName={track.name}
                       downloaded={isDownloaded}
@@ -328,54 +386,84 @@ export function CollectionView({
                       className={
                         isDownloaded || isDownloading
                           ? 'opacity-100'
-                          : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+                          : 'hidden sm:inline-flex md:opacity-0 md:group-hover:opacity-100'
                       }
                     />
-
                     <button
                       type="button"
                       onClick={() => onToggleLike(track)}
                       aria-label={isLiked ? `Unlike ${track.name}` : `Like ${track.name}`}
-                      className={`p-1 transition-colors focus-visible:opacity-100 ${
+                      className={`grid h-8 w-8 place-items-center rounded-full transition-colors ${
                         isLiked
-                          ? 'text-[#1DB954] opacity-100'
-                          : 'text-zinc-400 opacity-100 hover:text-white sm:opacity-0 sm:group-hover:opacity-100'
+                          ? 'text-[#A78BFA]'
+                          : 'text-zinc-500 hover:text-white md:opacity-0 md:group-hover:opacity-100'
                       }`}
                     >
-                      <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
+                      <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
                     </button>
-
                     <button
                       type="button"
                       onClick={() => onEnqueue(track)}
                       aria-label={`Add ${track.name} to queue`}
                       title="Add to queue"
-                      className="p-1 text-zinc-400 opacity-100 transition-opacity hover:text-white focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                      className="hidden h-8 w-8 place-items-center rounded-full text-zinc-400 hover:text-white sm:grid md:opacity-0 md:group-hover:opacity-100"
                     >
-                      <ListPlus className="h-3.5 w-3.5" />
+                      <ListPlus className="h-4 w-4" />
                     </button>
-
                     <button
                       type="button"
                       onClick={() => onAddToPlaylist(track)}
                       aria-label={`Add ${track.name} to playlist`}
                       title="Add to playlist"
-                      className="inline-flex shrink-0 p-1 text-zinc-400 opacity-100 transition-opacity hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
+                      className="hidden h-8 w-8 place-items-center rounded-full text-zinc-400 hover:text-white sm:grid md:opacity-0 md:group-hover:opacity-100"
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-4 w-4" />
                     </button>
-
                     <button
                       type="button"
                       onClick={() => onOpenVideo(track)}
                       aria-label={`Watch video for ${track.name}`}
                       title="Watch video"
-                      className="hidden p-1 text-zinc-400 opacity-0 transition-opacity group-hover:opacity-100 hover:text-white md:inline-flex"
+                      className="hidden h-8 w-8 place-items-center rounded-full text-zinc-400 hover:text-white md:grid md:opacity-0 md:group-hover:opacity-100"
                     >
-                      <Video className="h-3.5 w-3.5" />
+                      <Video className="h-4 w-4" />
                     </button>
-
-                    <span className="font-mono-num w-10 text-right text-xs text-zinc-400">
+                    {canEditOrder && onMoveTrack && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => onMoveTrack(idx, idx - 1)}
+                          aria-label={`Move ${meta.title} up`}
+                          title="Move up"
+                          className="grid h-7 w-7 place-items-center rounded-full text-zinc-500 hover:bg-white/[0.08] hover:text-white disabled:opacity-25 md:opacity-0 md:group-hover:opacity-100"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === sorted.length - 1}
+                          onClick={() => onMoveTrack(idx, idx + 1)}
+                          aria-label={`Move ${meta.title} down`}
+                          title="Move down"
+                          className="grid h-7 w-7 place-items-center rounded-full text-zinc-500 hover:bg-white/[0.08] hover:text-white disabled:opacity-25 md:opacity-0 md:group-hover:opacity-100"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                    {canEditOrder && onRemoveTrack && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveTrack(idx)}
+                        aria-label={`Remove ${meta.title} from playlist`}
+                        title="Remove from playlist"
+                        className="grid h-7 w-7 place-items-center rounded-full text-zinc-500 hover:bg-red-500/15 hover:text-red-300 md:opacity-0 md:group-hover:opacity-100"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <span className="hidden w-10 text-right font-mono-num text-xs text-zinc-500 sm:inline">
                       {formatTime(track.duration)}
                     </span>
                   </div>
@@ -387,7 +475,7 @@ export function CollectionView({
       )}
 
       {!collection.spotifyEmbedUrl && sorted.length > 0 && (
-        <div className="mt-8 border-t border-white/10 pt-6">
+        <div className="mt-10 border-t border-white/[0.08] pt-6">
           <SuggestedMusic
             title="Fits this playlist"
             description="Recommendations shaped by the shared sound across this collection."

@@ -3,6 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth, completeRedirectSignIn, logOut } from './firebase';
 import { isNetworkOrOfflineError, toFriendlySyncError } from './firebaseErrors';
 import {
+  clearAllAppStorage,
+  hasPendingCloudReset,
+  setPendingCloudReset,
+} from '../utils/appReset';
+import {
   fetchCloudSnapshot,
   pushCloudSnapshot,
   type CloudReadMetadata,
@@ -144,13 +149,17 @@ export function useCloudSync({
       // Stop if the listener changed accounts while the cloud read was in flight.
       if (auth.currentUser?.uid !== uid) return;
 
-      // Reconcile against the latest remote state before writing. This prevents
-      // a stale device snapshot from deleting another device's newly added data.
-      const reconciledSnap = latestCloud.exists
-        ? mergeMusicSnapshots(currentSnap, latestCloud.snapshot, { mode: 'merge' })
-        : currentSnap;
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      const pendingReset = hasPendingCloudReset(storage, uid);
+
+      // Reconcile against the latest remote state before writing, unless the listener
+      // explicitly triggered a full reset that must wipe old cloud collections cleanly.
+      const reconciledSnap =
+        latestCloud.exists && !pendingReset
+          ? mergeMusicSnapshots(currentSnap, latestCloud.snapshot, { mode: 'merge' })
+          : currentSnap;
       saveAccountCache(uid, reconciledSnap);
-      if (auth.currentUser?.uid === uid && latestCloud.exists) {
+      if (auth.currentUser?.uid === uid && latestCloud.exists && !pendingReset) {
         applyWithHydrationGuard(reconciledSnap);
       }
 
@@ -167,6 +176,9 @@ export function useCloudSync({
             }
           : undefined
       );
+      if (pendingReset) {
+        setPendingCloudReset(storage, uid, false);
+      }
       cloudMetaRef.current = updatedMeta;
       markSyncSuccess(uid);
       setPendingQueueCount(0);
@@ -500,6 +512,46 @@ export function useCloudSync({
     [applyWithHydrationGuard, flushSyncQueue, refreshBackups, user]
   );
 
+  const resetEverything = useCallback(async () => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    clearAllAppStorage(storage);
+
+    const emptySnap = createEmptySnapshot();
+    cloudMetaRef.current = undefined;
+    setMigrationPrompt(null);
+    setBackups([]);
+    setSyncError('');
+    setLastSyncedAtMs(null);
+    applyWithHydrationGuard(emptySnap);
+
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setPendingQueueCount(0);
+      setSyncState('guest');
+      return;
+    }
+
+    const uid = currentUser.uid;
+    activeUidRef.current = uid;
+    setLastActiveUid(uid);
+    markMigrationCompleted(uid);
+    saveAccountCache(uid, emptySnap);
+    setPendingCloudReset(storage, uid, true);
+    enqueueSyncTask(uid, 'full-reset');
+    setPendingQueueCount(getSyncQueue(uid).length);
+
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await flushSyncQueue(uid, false);
+    } else {
+      setSyncState('offline');
+    }
+  }, [applyWithHydrationGuard, flushSyncQueue]);
+
   return {
     user,
     isOnline,
@@ -514,6 +566,7 @@ export function useCloudSync({
     resolveMigration,
     createManualBackup,
     restoreBackup: handleRestoreBackup,
+    resetEverything,
     openMigrationPreviewIfPending: () => {
       // Keeps UI helper explicit if dismissed/reopened
       if (migrationPrompt) setMigrationPrompt({ ...migrationPrompt });

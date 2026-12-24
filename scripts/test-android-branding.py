@@ -63,4 +63,26 @@ if google_services.is_file():
     if not app_gradle.is_file() or "com.google.gms.google-services" not in app_gradle.read_text(encoding="utf-8"):
         sys.exit("google-services.json exists but the Google Services Gradle plugin is not applied")
 
-print("MusicKK Android splash resources and native Firebase authentication build settings verified.")
+manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+if not manifest_path.is_file():
+    sys.exit("AndroidManifest.xml is missing")
+manifest_root = ET.parse(manifest_path).getroot()
+android_ns = "{http://schemas.android.com/apk/res/android}"
+perms = {el.get(f"{android_ns}name") for el in manifest_root.findall("uses-permission")}
+for required_perm in [
+    "android.permission.WAKE_LOCK",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+    "android.permission.POST_NOTIFICATIONS",
+]:
+    if required_perm not in perms:
+        sys.exit(f"Missing required background playback permission: {required_perm}")
+
+main_activity = Path("android/app/src/main/java/com/harmonia/music/MainActivity.java")
+bg_plugin = Path("android/app/src/main/java/com/harmonia/music/MusicKKBackgroundPlugin.java")
+if not main_activity.is_file() or "MusicKKBackgroundPlugin" not in main_activity.read_text(encoding="utf-8"):
+    sys.exit("MainActivity.java is missing the MusicKK background playback plugin patch")
+if not bg_plugin.is_file() or "PARTIAL_WAKE_LOCK" not in bg_plugin.read_text(encoding="utf-8"):
+    sys.exit("MusicKKBackgroundPlugin.java is missing WakeLock background playback support")
+
+print("MusicKK Android splash resources, native background playback service, and Firebase authentication build settings verified.")

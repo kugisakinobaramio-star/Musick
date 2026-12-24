@@ -86,7 +86,6 @@ const FAST_CDN_HOSTS = [
   'dzcdn.net',
   'ytimg.com',
   'audius.co',
-  'audiusindex.org',
   'coverartarchive.org',
   'archive.org',
 ];
@@ -403,18 +402,12 @@ export function resolveActiveLyricPair(
     return { activeIndex: -1, current: '', next: '' };
   }
 
-  const hasTimedLines = lines.some((l) => l.time > 0);
-  if (!hasTimedLines && durationSec > 0) {
-    const progress = Math.max(0, Math.min(0.9999, currentTimeSec / durationSec));
-    const idx = Math.floor(progress * lines.length);
-    return {
-      activeIndex: idx,
-      current: lines[idx]?.text || '',
-      next: lines[idx + 1]?.text || '',
-    };
+  // Plain lyrics have no timestamps. Do not invent timing from track duration.
+  if (!lines.some((line) => line.time > 0)) {
+    return { activeIndex: -1, current: '', next: '' };
   }
 
-  let activeIdx = 0;
+  let activeIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].time <= currentTimeSec + 0.15) {
       activeIdx = i;
@@ -675,7 +668,24 @@ export function isInstrumentalOrLowValueTrack(track: Track): boolean {
     'type beat',
     'minus one',
     'sped up',
+    'speed up',
     'slowed + reverb',
+    'slowed reverb',
+    'slowed & reverb',
+    'slowed and reverb',
+    'slowed n reverb',
+    '8d audio',
+    '8d version',
+    'bass boosted',
+    'bass boost',
+    'lyrical video',
+    'lyric video',
+    'status video',
+    'video song',
+    'audio song',
+    'english summer',
+    'english sommers',
+    'summer english',
     'white noise',
     'rain sound',
   ];
@@ -912,6 +922,25 @@ export function toggleTrackInLiked(
   return { nextMap, added: true };
 }
 
+export const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
+export const CROSSFADE_SECONDS_OPTIONS = [0, 3, 6] as const;
+
+export function normalizePlaybackSpeed(value: unknown): number {
+  const num = Number(value);
+  return (PLAYBACK_SPEEDS as readonly number[]).includes(num) ? num : 1;
+}
+
+export function cyclePlaybackSpeed(current: number): number {
+  const normalized = normalizePlaybackSpeed(current);
+  const idx = (PLAYBACK_SPEEDS as readonly number[]).indexOf(normalized);
+  return PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+}
+
+export function normalizeCrossfadeSeconds(value: unknown): number {
+  const num = Number(value);
+  return (CROSSFADE_SECONDS_OPTIONS as readonly number[]).includes(num) ? num : 0;
+}
+
 export function addTrackToPlaylist(
   playlists: CuratedPlaylist[],
   playlistId: string,
@@ -925,6 +954,60 @@ export function addTrackToPlaylist(
     return { ...pl, tracks: [...pl.tracks, track] };
   });
   return { playlists: next, added };
+}
+
+export function movePlaylistTrack(
+  playlists: CuratedPlaylist[],
+  playlistId: string,
+  fromIndex: number,
+  toIndex: number
+): { playlists: CuratedPlaylist[]; moved: boolean } {
+  let moved = false;
+  const next = playlists.map((pl) => {
+    if (pl.id !== playlistId) return pl;
+    if (
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= pl.tracks.length ||
+      toIndex >= pl.tracks.length ||
+      fromIndex === toIndex
+    ) {
+      return pl;
+    }
+    const updatedTracks = pl.tracks.slice();
+    const [item] = updatedTracks.splice(fromIndex, 1);
+    updatedTracks.splice(toIndex, 0, item);
+    moved = true;
+    return {
+      ...pl,
+      tracks: updatedTracks,
+      image: pl.image || updatedTracks[0]?.image || pl.image,
+    };
+  });
+  return { playlists: next, moved };
+}
+
+export function removePlaylistTrack(
+  playlists: CuratedPlaylist[],
+  playlistId: string,
+  removeIndex: number
+): { playlists: CuratedPlaylist[]; removedTrack: Track | null } {
+  let removedTrack: Track | null = null;
+  const next = playlists.map((pl) => {
+    if (pl.id !== playlistId) return pl;
+    if (!Number.isInteger(removeIndex) || removeIndex < 0 || removeIndex >= pl.tracks.length) {
+      return pl;
+    }
+    removedTrack = pl.tracks[removeIndex] || null;
+    const updatedTracks = pl.tracks.filter((_, idx) => idx !== removeIndex);
+    return {
+      ...pl,
+      tracks: updatedTracks,
+    };
+  });
+  return { playlists: next, removedTrack };
 }
 
 export function removeQueueItem(
@@ -1066,17 +1149,38 @@ export function trackMatchesDiscoverMood(track: Track, mood: DiscoverMood): bool
 export function isQualityDiscoverTrack(track: Track): boolean {
   const artistClean = String(track?.artist || '').trim();
   const titleClean = String(track?.name || '').trim();
+  // Replace underscores/hyphens with spaces so \b matches scraped tokens like "_pagalworld_320kbps"
+  const titleNormalized = titleClean.replace(/[_-]+/g, ' ');
+  const artistNormalized = artistClean.replace(/[_-]+/g, ' ');
   const hasSpamSymbols = /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(artistClean);
   const hasRipFilenameNoise =
     /^_+/.test(titleClean) ||
-    /\b(full\s+video\s+song|mp3[_\s-]*\d+k|lyrical\s+video|whatsapp\s+status|ringtone)\b/i.test(titleClean) ||
-    /\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]/i.test(titleClean);
+    /\.(?:mp3|flac|wav|m4a|aac|ogg)$/i.test(titleClean) ||
+    /\b(full\s+video\s+song|full\s+audio\s+song|full\s+album|mp3\s*\d+k?|lyrical\s+video|whatsapp\s+status|caller\s*tune|ringtone|status\s+video)\b/i.test(titleNormalized) ||
+    /\b(dj\s+mix|non\s*stop|jukebox|megamix|back\s+to\s+back|mashup|medley|best\s+of|compilation|1\s*hour)\b/i.test(titleNormalized) ||
+    /\b(pagalworld|pagalnew|djpunjab|mr\s*jatt|pendujatt|songs?\.pk|raagsong|wapking|\d{2,3}\s*kbps)\b/i.test(titleNormalized) ||
+    /\b(8d\s+audio|bass\s+boosted|slowed\s*(?:\+|&|n)?\s*reverb|teaser|trailer|dialogue|podcast)\b/i.test(titleNormalized) ||
+    /\b(?:english|hindi|punjabi|tamil|telugu|korean|japanese)\s+(?:songs?|music|hits?|tracks?|beats?|pop\s+songs?|mix|playlist|collection|jukebox|special)\b/i.test(titleNormalized) ||
+    /\b(?:indie\s*pop|pop|rock|jazz|hip\s*hop|lofi|lo\s*fi|ambient|r&b|rnb|edm|acoustic)\s+(?:song|track|music|girl|swing|beat|vibe|tune|type|playlist)s?\b/i.test(titleNormalized) ||
+    /^(?:r&b|rnb|indie\s*pop|hip\s*hop|electronic|alternative\s*rock|afrobeats|latin\s*pop|punjabi\s*pop|j\s*pop|english\s*pop|english\s*songs?|hindi\s*songs?|punjabi\s*songs?)$/i.test(titleNormalized) ||
+    /\benglish\s+(?:demo|girl|beats?|type\s+beat)\b/i.test(titleNormalized) ||
+    /\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]/i.test(titleNormalized);
+  const isJunkArtist =
+    /^various\s+artists?$/i.test(artistNormalized) ||
+    /^unknown(?:\s+artist)?$/i.test(artistNormalized) ||
+    /^(?:t\s*series|zee\s*music(?:\s*company)?|sony\s*music(?:\s*india)?|saregama|tips\s*official|yrf)$/i.test(artistNormalized) ||
+    /\b(pagalworld|pagalnew|djpunjab|mr\s*jatt|pendujatt|karaoke|ringtone)\b/i.test(artistNormalized);
+  const isOverlongCreditDump =
+    titleClean.length > 95 &&
+    (titleClean.includes('|') || titleClean.includes('_') || (titleClean.match(/,/g) || []).length >= 2);
   return Boolean(
     track?.id &&
     titleClean &&
     artistClean &&
     !hasSpamSymbols &&
     !hasRipFilenameNoise &&
+    !isJunkArtist &&
+    !isOverlongCreditDump &&
     !track.metadataOnly &&
     track.sourceAvailability !== 'metadata' &&
     track.sourceAvailability !== 'preview' &&
@@ -1244,3 +1348,30 @@ export function rankDiscoverTracks(
   }
   return ranked;
 }
+
+export interface CrossfadeSlotInput {
+  crossfadeSeconds: number;
+  isBackgrounded: boolean;
+  outgoingHasAudio: boolean;
+  outgoingPaused: boolean;
+}
+
+/**
+ * Only ping-pong to a second <audio> element when crossfading in the foreground.
+ * In background tabs/WebViews or with crossfade disabled, reusing the single
+ * active unlocked element preserves OS audio focus and avoids autoplay rejections.
+ */
+export function shouldUseCrossfadeSlot({
+  crossfadeSeconds,
+  isBackgrounded,
+  outgoingHasAudio,
+  outgoingPaused,
+}: CrossfadeSlotInput): boolean {
+  return Boolean(
+    crossfadeSeconds > 0 &&
+    !isBackgrounded &&
+    outgoingHasAudio &&
+    !outgoingPaused
+  );
+}
+

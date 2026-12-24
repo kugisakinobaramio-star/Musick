@@ -94,3 +94,12 @@ test('AI curation rotation varies equal-affinity track order across refreshes', 
   );
   assert.ok(new Set(orders).size >= 2);
 });
+
+test('tracks matching listened artists always outrank unrelated zero-signal songs', () => {
+  const liked = [track({ id: 'liked-arijit', name: 'Tum Hi Ho', artist: 'Arijit Singh', genre: 'Hindi', language: 'Hindi' })];
+  const matched = track({ id: 'match-arijit', name: 'Apna Bana Le', artist: 'Arijit Singh, Sachin-Jigar', genre: '', language: 'Hindi' });
+  const stranger = track({ id: 'stranger-en', name: 'English Summer', artist: 'Other Lives', genre: '', language: 'English', playCount: 50000 });
+  const result = curateAIRecommendations([stranger, matched], liked, [], 10);
+  assert.equal(result[0].track.id, 'match-arijit');
+});
+

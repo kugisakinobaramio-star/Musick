@@ -24,11 +24,19 @@ import type {
   VideoResult,
 } from '../types/music';
 import {
+  areArtistNamesEquivalent,
   buildArtistPageData,
   dedupeCanonicalTracks,
   doesTrackBelongToArtist,
+  normalizeArtistCompactKey,
   normalizeArtistNameKey,
 } from './artistProfile';
+import {
+  filterTracksStrictlyByArtist,
+  formatArtistFanLabel,
+  isQueryLikelyArtist,
+  scoreSearchCandidateSmart,
+} from './artistSearch';
 import {
   decodeHtmlEntities,
   filterAndRankTracks,
@@ -36,7 +44,6 @@ import {
   hasFullAudioStream,
   isRemixOrKnockoff,
   isPlausibleSongDuration,
-  isQualityDiscoverTrack,
   isSearchableTrackDuration,
   isRelevantTrackTitle,
   isUnnecessaryNoLyricsTrack,
@@ -48,6 +55,7 @@ import {
   scoreCanonicalEditionTrack,
   type CanonicalEditionPlan,
 } from './editionSearch';
+import { isDiscoverPlayableTrack } from './tasteTaxonomy';
 
 interface SaavnImage {
   quality?: string;
@@ -220,16 +228,45 @@ function searchTextTokens(value: string): string[] {
     .filter((token) => token.length > 1 || /[^\x00-\x7f]/.test(token));
 }
 
-function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
+function editDistanceWithinOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
+export function areSearchTokensSimilar(a: string, b: string): boolean {
+  const left = searchTextTokens(a);
+  const right = searchTextTokens(b);
+  if (left.length !== 1 || right.length !== 1) return left.join(' ') === right.join(' ');
+  return editDistanceWithinOne(left[0], right[0]);
+}
+
+export function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
   const q = searchTextTokens(query);
-  if (!q.length) return true;
-  const title = new Set(searchTextTokens(track.name));
-  const artist = new Set(searchTextTokens(track.artist));
-  const album = new Set(searchTextTokens(track.albumName));
-  const hits = q.filter((token) => title.has(token)).length + q.filter((token) => artist.has(token)).length + q.filter((token) => album.has(token)).length * 0.35;
-  const exactTitle = searchTextTokens(track.name).join(' ') === q.join(' ');
-  const exactArtist = searchTextTokens(track.artist).join(' ') === q.join(' ');
-  return exactTitle || exactArtist || hits / q.length >= 0.5;
+  if (!q.length) return false;
+  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) return true;
+  const title = searchTextTokens(track.name);
+  const artist = searchTextTokens(track.artist);
+  const album = searchTextTokens(track.albumName);
+  const matches = (token: string, candidates: string[]) =>
+    candidates.some((candidate) => token === candidate || editDistanceWithinOne(token, candidate));
+  const titleHits = q.filter((token) => matches(token, title)).length;
+  const artistHits = q.filter((token) => matches(token, artist)).length;
+  const albumHits = q.filter((token) => matches(token, album)).length;
+  const weightedHits = titleHits + artistHits + albumHits * 0.35;
+  const requiredHits = q.length === 1 ? 1 : Math.ceil(q.length * 0.5);
+  return titleHits + artistHits >= requiredHits || weightedHits / q.length >= 0.65;
 }
 
 function scoreSearchCandidate(track: Track, query: string): number {
@@ -258,11 +295,17 @@ function normalizeRemoteTrack(raw: Track): Track {
 }
 
 const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000;
-const DISCOVERY_CACHE_PREFIX = 'musick_discovery_cache_v1:';
+const DISCOVERY_CACHE_PREFIX = 'musick_discovery_cache_v3:';
+const LEGACY_DISCOVERY_CACHE_PREFIX = 'musick_discovery_cache_v2:';
 
 function readDiscoveryCache(region: MusicRegion): { tracks: Track[]; savedAt: number } | null {
   try {
     if (typeof localStorage === 'undefined') return null;
+    try {
+      localStorage.removeItem(`${LEGACY_DISCOVERY_CACHE_PREFIX}${region}`);
+    } catch {
+      // Ignore cleanup errors
+    }
     const raw = localStorage.getItem(`${DISCOVERY_CACHE_PREFIX}${region}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { tracks?: Track[]; savedAt?: number };
@@ -296,7 +339,8 @@ export async function fetchRegionalDiscovery(region: MusicRegion, refresh = fals
 }
 
 const PLAYABLE_DISCOVERY_CACHE_TTL_MS = 15 * 60 * 1000;
-const PLAYABLE_DISCOVERY_CACHE_KEY = 'musick_playable_discovery_v1:';
+const PLAYABLE_DISCOVERY_CACHE_KEY = 'musick_playable_discovery_v4:';
+const LEGACY_PLAYABLE_DISCOVERY_CACHE_KEY = 'musick_playable_discovery_v3:';
 
 const GLOBAL_DISCOVERY_ARTISTS = [
   'Arijit Singh',
@@ -316,14 +360,20 @@ const REGIONAL_DISCOVERY_ARTISTS: Record<MusicRegion, string[]> = {
 };
 
 /**
- * Build Discover shelves from actual song-search results, then keep only tracks
- * with a confirmed full-length audio URL. This is client-only and uses the
- * existing search endpoint without changing any server behavior.
+ * Build Discover shelves from authentic artist discographies, keeping clean
+ * full-stream and dynamically-resolvable preview tracks while filtering junk.
  */
 export async function fetchPlayableDiscoveries(region: MusicRegion, refresh = false): Promise<Track[]> {
   const cacheKey = `${PLAYABLE_DISCOVERY_CACHE_KEY}${region}`;
   let cached: { tracks: Track[]; savedAt: number } | null = null;
   try {
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(`${LEGACY_PLAYABLE_DISCOVERY_CACHE_KEY}${region}`);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(cacheKey) : null;
     if (raw) {
       const parsed = JSON.parse(raw) as { tracks?: Track[]; savedAt?: number };
@@ -334,7 +384,9 @@ export async function fetchPlayableDiscoveries(region: MusicRegion, refresh = fa
   } catch { /* Discovery remains usable when storage is unavailable. */ }
 
   if (!refresh && cached && Date.now() - cached.savedAt < PLAYABLE_DISCOVERY_CACHE_TTL_MS) {
-    return dedupeCanonicalTracks(cached.tracks.filter(isQualityDiscoverTrack));
+    return dedupeCanonicalTracks(
+      cached.tracks.filter((t) => isDiscoverPlayableTrack(t, { strictJunkFilter: true }))
+    );
   }
 
   const queries = region === 'GLOBAL'
@@ -342,13 +394,13 @@ export async function fetchPlayableDiscoveries(region: MusicRegion, refresh = fa
     : REGIONAL_DISCOVERY_ARTISTS[region] || GLOBAL_DISCOVERY_ARTISTS;
   try {
     const settled = await Promise.allSettled(
-      queries.map((query) => searchSongs(query, { region, prioritizeLyrics: false }))
+      queries.map((artistName) => fetchTracksByArtist(artistName, region, false))
     );
     const collected: Track[] = [];
     for (const result of settled) {
       if (result.status !== 'fulfilled') continue;
-      for (const track of result.value.tracks) {
-        if (isQualityDiscoverTrack(track)) {
+      for (const track of result.value) {
+        if (isDiscoverPlayableTrack(track, { strictJunkFilter: true })) {
           collected.push(track);
         }
       }
@@ -367,7 +419,11 @@ export async function fetchPlayableDiscoveries(region: MusicRegion, refresh = fa
     }
   } catch { /* Use the last successful playable pool when providers are unavailable. */ }
 
-  return cached ? dedupeCanonicalTracks(cached.tracks.filter(isQualityDiscoverTrack)) : [];
+  return cached
+    ? dedupeCanonicalTracks(
+        cached.tracks.filter((t) => isDiscoverPlayableTrack(t, { strictJunkFilter: true }))
+      )
+    : [];
 }
 
 export async function searchSongs(
@@ -378,14 +434,18 @@ export async function searchSongs(
     languageFilter?: MusicLanguage | 'All';
     includeCatalogue?: boolean;
     page?: number;
+    artistOnly?: boolean;
+    knownArtistNames?: string[];
   } = {}
-): Promise<{ tracks: Track[]; source: 'live' | 'catalog' }> {
+): Promise<{ tracks: Track[]; source: 'live' | 'catalog'; matchedArtistQuery?: boolean }> {
   const {
     region = 'IN',
     prioritizeLyrics = true,
     languageFilter = 'All',
     includeCatalogue = false,
     page = 0,
+    artistOnly = false,
+    knownArtistNames = [],
   } = options;
   const trimmed = query.trim();
   const safePage = Math.max(0, Math.floor(Number(page) || 0));
@@ -485,21 +545,26 @@ export async function searchSongs(
           (isPlausibleSongDuration(track.duration) || (track.metadataOnly && track.duration === 0)) &&
           isRelevantSearchCandidate(track, trimmed) &&
           (languageFilter === 'All' || track.language === languageFilter) &&
+          (!artistOnly || doesTrackBelongToArtist(track, trimmed)) &&
           !isRemixOrKnockoff(
             track.name + ' ' + track.albumName,
             trimmed,
             track.artist,
             trimmed
           )
-      )
-      .sort((a, b) => {
-        const lyricsPreference = (track: Track) =>
-          prioritizeLyrics ? (isUnnecessaryNoLyricsTrack(track) ? -80 : 20) : 0;
-        return (
-          scoreSearchCandidate(b, trimmed) + lyricsPreference(b) -
-          scoreSearchCandidate(a, trimmed) - lyricsPreference(a)
-        );
-      });
+      );
+
+    const preferArtistMatch =
+      artistOnly || isQueryLikelyArtist(trimmed, combinedRemote, knownArtistNames);
+
+    combinedRemote = combinedRemote.sort((a, b) => {
+      const lyricsPreference = (track: Track) =>
+        prioritizeLyrics ? (isUnnecessaryNoLyricsTrack(track) ? -80 : 20) : 0;
+      return (
+        scoreSearchCandidateSmart(b, trimmed, { preferArtistMatch }) + lyricsPreference(b) -
+        scoreSearchCandidateSmart(a, trimmed, { preferArtistMatch }) - lyricsPreference(a)
+      );
+    });
 
     let activeEditionPlan: CanonicalEditionPlan | undefined;
     if (combinedRemote.length === 0 && remoteCandidates.length > 0) {
@@ -596,26 +661,100 @@ export async function searchSongs(
       } as Track;
     }
 
+    const finalPreferArtist =
+      artistOnly || isQueryLikelyArtist(trimmed, [...dedupedRemote, ...localMatches], knownArtistNames);
+
     const merged = [...dedupedRemote, ...localMatches]
+      .filter((track) => !artistOnly || doesTrackBelongToArtist(track, trimmed))
       .sort((a, b) => {
         const lyricsPreference = (track: Track) =>
           prioritizeLyrics ? (isUnnecessaryNoLyricsTrack(track) ? -80 : 20) : 0;
         const scoreA = activeEditionPlan
           ? scoreCanonicalEditionTrack(a, activeEditionPlan)
-          : scoreSearchCandidate(a, trimmed);
+          : scoreSearchCandidateSmart(a, trimmed, { preferArtistMatch: finalPreferArtist });
         const scoreB = activeEditionPlan
           ? scoreCanonicalEditionTrack(b, activeEditionPlan)
-          : scoreSearchCandidate(b, trimmed);
+          : scoreSearchCandidateSmart(b, trimmed, { preferArtistMatch: finalPreferArtist });
         return scoreB + lyricsPreference(b) - scoreA - lyricsPreference(a);
       })
       .slice(0, 60);
 
-    if (merged.length > 0) return { tracks: merged, source: 'live' };
+    if (merged.length > 0) {
+      return { tracks: merged, source: 'live', matchedArtistQuery: finalPreferArtist };
+    }
   } catch {
     // Keep the local catalogue available when provider APIs are unreachable.
   }
 
   return { tracks: localMatches, source: 'catalog' };
+}
+
+/**
+ * Fetch authentic tracks actually performed BY a specific artist (never songs
+ * merely titled with the artist's name by unrelated uploaders). Combines the
+ * resolved artist profile discography with strictly filtered song searches.
+ */
+export async function fetchTracksByArtist(
+  artistName: string,
+  region: MusicRegion = 'IN',
+  prioritizeLyrics = false,
+  knownArtistIdOrIds?: string | string[]
+): Promise<Track[]> {
+  const clean = artistName.trim();
+  if (!clean) return [];
+
+  const artistIds = new Set<string>(
+    (Array.isArray(knownArtistIdOrIds)
+      ? knownArtistIdOrIds
+      : knownArtistIdOrIds
+        ? [knownArtistIdOrIds]
+        : []
+    ).filter((id) => Boolean(id) && isRemoteArtistId(id))
+  );
+
+  // Resolve exact artist entity IDs across JioSaavn & Deezer when not supplied
+  if (artistIds.size === 0) {
+    try {
+      const res = await fetch(
+        apiUrl(`/api/music/search?type=artists&query=${encodeURIComponent(clean)}&limit=8`)
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: {
+            results?: Array<{ id: string; name?: string }>;
+            deezerItems?: Array<{ id?: number; name?: string; nb_fan?: number }>;
+          };
+        };
+        const dzMatches = (json.data?.deezerItems || []).filter((a) =>
+          areArtistNamesEquivalent(decodeHtmlEntities(a.name || ''), clean)
+        );
+        const saavnMatches = (json.data?.results || []).filter((a) =>
+          areArtistNamesEquivalent(decodeHtmlEntities(a.name || ''), clean)
+        );
+        const bestDz = dzMatches.sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))[0];
+        if (bestDz?.id) artistIds.add(`dz-art:${bestDz.id}`);
+        if (saavnMatches[0]?.id) artistIds.add(`saavn-art:${saavnMatches[0].id}`);
+      }
+    } catch {
+      // Continue with strictly filtered song search below.
+    }
+  }
+
+  const detailIds = [...artistIds].slice(0, 2);
+  const [detailSettled, searchSettled] = await Promise.all([
+    Promise.allSettled(detailIds.map((id) => fetchArtistDetailFromServer(id, 0, 20))),
+    searchSongs(clean, { region, prioritizeLyrics, artistOnly: true, knownArtistNames: [clean] }),
+  ]);
+
+  const detailTracks = detailSettled.flatMap((res) =>
+    res.status === 'fulfilled' && res.value
+      ? filterTracksStrictlyByArtist(res.value.tracks, clean)
+      : []
+  );
+  const searchedTracks = filterTracksStrictlyByArtist(searchSettled.tracks, clean);
+
+  return dedupeCanonicalTracks([...detailTracks, ...searchedTracks]).slice(0, 24);
 }
 
 export async function searchAlbums(query: string): Promise<{
@@ -796,19 +935,24 @@ export async function searchArtists(query: string): Promise<{
       const dzRaw = json.data?.deezerItems || [];
       const mbRaw = json.data?.musicBrainzArtists || [];
       if (json.ok && (saavnRaw.length > 0 || dzRaw.length > 0 || mbRaw.length > 0)) {
+        const targetKey = normalizeArtistNameKey(query);
+        const targetTokens = searchTextTokens(query);
+
         const dzMapped = dzRaw.map((a) => ({
           id: `dz-art:${a.id}`,
           name: decodeHtmlEntities(a.name || 'Artist'),
-          subtitle: a.nb_fan ? `Artist · ${Math.round(a.nb_fan / 1000)}K fans` : 'Artist',
-          image: toProxiedImageUrl(a.picture_big || a.picture_medium) || ARTWORK.popArtist,
+          subtitle: formatArtistFanLabel(a.nb_fan, 'Artist'),
+          image: toProxiedImageUrl(a.picture_big || a.picture_medium) || '',
           isLocal: false,
+          _fanScore: a.nb_fan || 0,
         }));
         const remote = saavnRaw.map((a) => ({
           id: `saavn-art:${a.id}`,
           name: decodeHtmlEntities(a.name || 'Artist'),
           subtitle: 'Artist',
-          image: pickSaavnImage(a.image, ARTWORK.popArtist),
+          image: pickSaavnImage(a.image, ''),
           isLocal: false,
+          _fanScore: 0,
         }));
         const musicBrainzMapped = mbRaw
           .filter((artist) => artist.id && artist.name)
@@ -816,16 +960,41 @@ export async function searchArtists(query: string): Promise<{
             id: 'mb-art:' + artist.id,
             name: decodeHtmlEntities(artist.name || 'Artist'),
             subtitle: ['MusicBrainz', artist.disambiguation, artist.country].filter(Boolean).join(' · '),
-            image: ARTWORK.popArtist,
+            image: '',
             isLocal: false,
+            _fanScore: -1,
           }));
         const seenArtists = new Set<string>();
-        const mergedArtists = [...localArtists, ...dzMapped, ...remote, ...musicBrainzMapped].filter((artist) => {
-          const key = artist.name.normalize('NFKC').toLowerCase().trim();
-          if (seenArtists.has(key)) return false;
-          seenArtists.add(key);
-          return true;
-        });
+        const mergedArtists = [
+          ...localArtists.map((a) => ({ ...a, _fanScore: 50_000 })),
+          ...dzMapped,
+          ...remote,
+          ...musicBrainzMapped,
+        ]
+          .sort((a, b) => {
+            const scoreArtist = (item: typeof a) => {
+              const key = normalizeArtistNameKey(item.name);
+              const rawLower = item.name.normalize('NFKC').toLowerCase().trim();
+              let s = 0;
+              if (areArtistNamesEquivalent(item.name, query)) s += 1200;
+              else if (targetKey && key.startsWith(targetKey)) s += 550;
+              else if (q && rawLower.includes(q)) s += 260;
+              else if (targetTokens.length > 0 && targetTokens.every((t) => rawLower.includes(t))) s += 180;
+              if (item.id.startsWith('mb-art:')) s -= 250;
+              else s += 120;
+              if (item.image) s += 45;
+              if (item._fanScore > 0) s += Math.min(300, Math.log10(item._fanScore + 1) * 45);
+              return s;
+            };
+            return scoreArtist(b) - scoreArtist(a);
+          })
+          .filter((artist) => {
+            const key = normalizeArtistCompactKey(artist.name) || artist.name.normalize('NFKC').toLowerCase().trim();
+            if (seenArtists.has(key)) return false;
+            seenArtists.add(key);
+            return true;
+          })
+          .map(({ _fanScore: _ignored, ...rest }) => rest);
         return { artists: mergedArtists.slice(0, 24) };
       }
     }
@@ -1022,7 +1191,7 @@ async function fetchArtistDetailFromServer(
       id: rel.id,
       name: decodeHtmlEntities(rel.name || 'Artist'),
       subtitle: rel.subtitle || 'Artist',
-      image: rel.image ? toProxiedImageUrl(rel.image) : ARTWORK.popArtist,
+      image: rel.image ? toProxiedImageUrl(rel.image) : '',
     }));
 
     return {
@@ -1057,9 +1226,10 @@ export async function loadArtistPageData(
   );
   const resolvedName = (seedArtist?.name || target.name || 'Artist').trim();
 
-  // Resolve a remote provider artist ID if the caller passed a local seed ID or bare artist name
+  // Resolve remote provider artist IDs (supporting both JioSaavn & Deezer)
   let remoteArtistId = isRemoteArtistId(target.id) ? target.id : '';
-  if (!remoteArtistId && resolvedName) {
+  let secondaryArtistId = '';
+  if (resolvedName) {
     try {
       const searchRes = await fetch(
         apiUrl(`/api/music/search?type=artists&query=${encodeURIComponent(resolvedName)}&limit=8`)
@@ -1069,35 +1239,59 @@ export async function loadArtistPageData(
           ok?: boolean;
           data?: {
             results?: Array<{ id: string; name?: string }>;
-            deezerItems?: Array<{ id?: number; name?: string }>;
+            deezerItems?: Array<{ id?: number; name?: string; nb_fan?: number }>;
           };
         };
-        const targetKey = normalizeArtistNameKey(resolvedName);
         const saavnList = json.data?.results || [];
         const dzList = json.data?.deezerItems || [];
-        const exactSaavn = saavnList.find(
-          (a) => normalizeArtistNameKey(decodeHtmlEntities(a.name || '')) === targetKey
+        const exactSaavn = saavnList.find((a) =>
+          areArtistNamesEquivalent(decodeHtmlEntities(a.name || ''), resolvedName)
         );
-        const exactDz = dzList.find(
-          (a) => normalizeArtistNameKey(decodeHtmlEntities(a.name || '')) === targetKey
-        );
-        if (exactSaavn?.id) remoteArtistId = `saavn-art:${exactSaavn.id}`;
-        else if (exactDz?.id) remoteArtistId = `dz-art:${exactDz.id}`;
-        else if (saavnList[0]?.id) remoteArtistId = `saavn-art:${saavnList[0].id}`;
-        else if (dzList[0]?.id) remoteArtistId = `dz-art:${dzList[0].id}`;
+        const exactDz = dzList
+          .filter((a) => areArtistNamesEquivalent(decodeHtmlEntities(a.name || ''), resolvedName))
+          .sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))[0];
+
+        if (!remoteArtistId) {
+          if (exactDz?.id && (exactDz.nb_fan || 0) >= 2000) {
+            remoteArtistId = `dz-art:${exactDz.id}`;
+            if (exactSaavn?.id) secondaryArtistId = `saavn-art:${exactSaavn.id}`;
+          } else if (exactSaavn?.id) {
+            remoteArtistId = `saavn-art:${exactSaavn.id}`;
+            if (exactDz?.id) secondaryArtistId = `dz-art:${exactDz.id}`;
+          } else if (exactDz?.id) {
+            remoteArtistId = `dz-art:${exactDz.id}`;
+          } else {
+            // Only fall back to top provider entry when its compact key strongly matches
+            const compactTarget = normalizeArtistCompactKey(resolvedName);
+            const closeSaavn = saavnList.find((a) =>
+              normalizeArtistCompactKey(decodeHtmlEntities(a.name || '')).startsWith(compactTarget)
+            );
+            const closeDz = dzList.find((a) =>
+              normalizeArtistCompactKey(decodeHtmlEntities(a.name || '')).startsWith(compactTarget)
+            );
+            if (closeSaavn?.id) remoteArtistId = `saavn-art:${closeSaavn.id}`;
+            else if (closeDz?.id) remoteArtistId = `dz-art:${closeDz.id}`;
+          }
+        } else if (remoteArtistId.startsWith('dz-art:') && exactSaavn?.id) {
+          secondaryArtistId = `saavn-art:${exactSaavn.id}`;
+        } else if (remoteArtistId.startsWith('saavn-art:') && exactDz?.id) {
+          secondaryArtistId = `dz-art:${exactDz.id}`;
+        }
       }
     } catch {
       // Proceed cleanly with song & album searches + local seed catalog
     }
   }
 
-  const [detailSettled, songsSettled, albumsSettled] = await Promise.allSettled([
+  const [detailSettled, secondaryDetailSettled, songsSettled, albumsSettled] = await Promise.allSettled([
     remoteArtistId ? fetchArtistDetailFromServer(remoteArtistId, 0, 35) : Promise.resolve(null),
-    searchSongs(resolvedName, { region, prioritizeLyrics: false, page: 0 }),
+    secondaryArtistId ? fetchArtistDetailFromServer(secondaryArtistId, 0, 25) : Promise.resolve(null),
+    searchSongs(resolvedName, { region, prioritizeLyrics: false, page: 0, artistOnly: true, knownArtistNames: [resolvedName] }),
     searchAlbums(resolvedName),
   ]);
 
-  const detail = detailSettled.status === 'fulfilled' ? detailSettled.value : null;
+  const primaryDetail = detailSettled.status === 'fulfilled' ? detailSettled.value : null;
+  const secondaryDetail = secondaryDetailSettled.status === 'fulfilled' ? secondaryDetailSettled.value : null;
   const searchedSongs = songsSettled.status === 'fulfilled' ? songsSettled.value.tracks : [];
   const searchedAlbumsRaw = albumsSettled.status === 'fulfilled' ? albumsSettled.value.albums : [];
 
@@ -1118,6 +1312,11 @@ export async function loadArtistPageData(
       tracks: [],
     }));
 
+  const combinedDetailTracks = dedupeCanonicalTracks([
+    ...filterTracksStrictlyByArtist(primaryDetail?.tracks || [], resolvedName),
+    ...filterTracksStrictlyByArtist(secondaryDetail?.tracks || [], resolvedName),
+  ]);
+
   const pageData = buildArtistPageData({
     target: {
       ...target,
@@ -1128,22 +1327,29 @@ export async function loadArtistPageData(
     seedTracks: SEED_TRACKS,
     seedAlbums: SEED_ALBUMS,
     seedArtists: SEED_ARTISTS,
-    detailName: detail?.name,
-    detailImage: detail?.image,
-    detailSubtitle: detail?.subtitle,
-    detailBio: detail?.bio,
-    detailFollowerCount: detail?.followerCount,
-    detailVerified: detail?.isVerified,
-    detailSongs: detail?.tracks || [],
+    detailName: primaryDetail?.name || secondaryDetail?.name,
+    detailImage: primaryDetail?.image || secondaryDetail?.image,
+    detailSubtitle: primaryDetail?.subtitle || secondaryDetail?.subtitle,
+    detailBio: primaryDetail?.bio || secondaryDetail?.bio,
+    detailFollowerCount: primaryDetail?.followerCount || secondaryDetail?.followerCount,
+    detailVerified: Boolean(primaryDetail?.isVerified || secondaryDetail?.isVerified),
+    detailSongs: combinedDetailTracks,
     searchedSongs,
-    remoteAlbums: [...(detail?.albums || []), ...matchedSearchedAlbums],
-    remoteRelatedArtists: detail?.relatedArtists || [],
+    remoteAlbums: [
+      ...(primaryDetail?.albums || []),
+      ...(secondaryDetail?.albums || []),
+      ...matchedSearchedAlbums,
+    ],
+    remoteRelatedArtists:
+      primaryDetail?.relatedArtists?.length
+        ? primaryDetail.relatedArtists
+        : secondaryDetail?.relatedArtists || [],
     localHistoryTracks,
   });
 
   return {
     ...pageData,
-    resolvedRemoteId: remoteArtistId || undefined,
+    resolvedRemoteId: remoteArtistId || secondaryArtistId || undefined,
   };
 }
 

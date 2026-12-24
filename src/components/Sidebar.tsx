@@ -1,9 +1,35 @@
-import { Compass, Download, Heart, Library, Plus, X } from 'lucide-react';
+import { Compass, Heart, Library, Plus, Settings, X } from 'lucide-react';
 import { useState } from 'react';
 import { ARTWORK, SEED_ARTISTS, SEED_PLAYLISTS } from '../data/catalog';
 import type { ArtistTarget, CuratedPlaylist, FollowedArtist, Track, ViewName } from '../types/music';
 import { normalizeArtistNameKey } from '../utils/artistProfile';
 import { CoverImage } from './CoverImage';
+import { DownloadGlyph } from './DownloadButton';
+
+function PlaylistMosaic({ playlist }: { playlist: CuratedPlaylist }) {
+  const uniqueImages = [...new Set(playlist.tracks.map((t) => t.image).filter(Boolean))].slice(0, 4);
+  if (uniqueImages.length >= 4) {
+    return (
+      <div className="grid h-12 w-12 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-xl bg-[#140e24] ring-1 ring-white/10">
+        {uniqueImages.map((img, i) => (
+          <CoverImage
+            key={`${playlist.id}-tile-${i}`}
+            src={img}
+            alt=""
+            className="h-full w-full object-cover"
+          />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <CoverImage
+      src={playlist.image || uniqueImages[0] || ARTWORK.englishVinyl}
+      alt={playlist.name}
+      className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-white/10"
+    />
+  );
+}
 
 interface SidebarProps {
   activeView: ViewName;
@@ -95,8 +121,8 @@ export function Sidebar({
           mobileOpen ? 'translate-x-0' : '-translate-x-[112%]'
         }`}
       >
-        <button type="button" onClick={() => { onSelectView('discover'); onCloseMobile(); }} className={`mb-3 flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm font-semibold transition-colors ${activeView === 'discover' ? 'bg-white/10 text-white' : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'}`}>
-          <Compass className="h-4 w-4" /> Discover
+        <button type="button" onClick={() => { onSelectView('discover'); onCloseMobile(); }} className={`mb-2.5 hidden w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-bold transition-colors lg:flex ${activeView === 'discover' ? 'bg-[#8B5CF6]/20 text-[#DDD6FE] ring-1 ring-violet-400/30' : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'}`}>
+          <Compass className="h-4 w-4 text-[#A78BFA]" /> Discover
         </button>
         <div className="flex items-center justify-between px-1 pb-3">
           <button
@@ -109,7 +135,7 @@ export function Sidebar({
               activeView === 'library' ? 'text-white' : 'text-zinc-300 hover:text-white'
             }`}
           >
-            <Library className="h-5 w-5" />
+            <Library className="h-5 w-5 text-[#A78BFA]" />
             <span>Your Library</span>
           </button>
 
@@ -119,7 +145,7 @@ export function Sidebar({
               onClick={onOpenCreatePlaylist}
               aria-label="Create playlist"
               title="Create playlist"
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-[#1f1f1f] px-2.5 text-xs font-bold text-zinc-200 transition-colors hover:bg-[#2a2a2a] hover:text-white"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-violet-300/15 bg-[#161026] px-2.5 text-xs font-bold text-zinc-200 transition-colors hover:border-violet-400/40 hover:bg-[#22193a] hover:text-white"
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Create</span>
@@ -149,10 +175,10 @@ export function Sidebar({
               key={chip.id}
               type="button"
               onClick={() => setLibFilter(chip.id)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
                 libFilter === chip.id
-                  ? 'bg-white text-black'
-                  : 'bg-[#232326] text-zinc-200 hover:bg-[#2e2e33]'
+                  ? 'musickk-glow-btn'
+                  : 'bg-[#171126] text-zinc-300 hover:bg-[#231a3a] hover:text-white'
               }`}
             >
               {chip.label}
@@ -169,15 +195,15 @@ export function Sidebar({
                 onOpenLiked();
                 onCloseMobile();
               }}
-              className={`flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors ${
-                activeCollectionId === 'liked-songs' ? 'bg-white/10' : 'hover:bg-white/[0.06]'
+              className={`flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors ${
+                activeCollectionId === 'liked-songs' ? 'bg-[#8B5CF6]/18' : 'hover:bg-white/[0.06]'
               }`}
             >
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded bg-gradient-to-br from-emerald-700 to-zinc-800 text-white">
-                <Heart className="h-5 w-5 fill-current text-[#1DB954]" />
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#7C3AED] to-[#3B0764] text-white shadow-inner">
+                <Heart className="h-5 w-5 fill-current text-white" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-semibold text-white">Liked Songs</div>
+                <div className={`truncate text-sm font-semibold ${activeCollectionId === 'liked-songs' ? 'text-[#DDD6FE]' : 'text-white'}`}>Liked Songs</div>
                 <div className="truncate text-xs text-zinc-400">
                   Playlist · {likedTracks.length} {likedTracks.length === 1 ? 'song' : 'songs'}
                 </div>
@@ -196,19 +222,15 @@ export function Sidebar({
                     onOpenPlaylist(pl);
                     onCloseMobile();
                   }}
-                  className={`flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors ${
-                    isActive ? 'bg-white/10' : 'hover:bg-white/[0.06]'
+                  className={`flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors ${
+                    isActive ? 'bg-[#8B5CF6]/18' : 'hover:bg-white/[0.06]'
                   }`}
                 >
-                  <CoverImage
-                    src={pl.tracks[0]?.image || pl.image || ARTWORK.englishVinyl}
-                    alt={pl.name}
-                    className="h-12 w-12 shrink-0 rounded object-cover"
-                  />
+                  <PlaylistMosaic playlist={pl} />
                   <div className="min-w-0 flex-1">
                     <div
                       className={`truncate text-sm font-semibold ${
-                        isActive ? 'text-[#1DB954]' : 'text-white'
+                        isActive ? 'text-[#A78BFA]' : 'text-white'
                       }`}
                     >
                       {pl.name}
@@ -242,8 +264,8 @@ export function Sidebar({
                     });
                     onCloseMobile();
                   }}
-                  className={`flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors ${
-                    isActive ? 'bg-white/10' : 'hover:bg-white/[0.06]'
+                  className={`flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors ${
+                    isActive ? 'bg-[#8B5CF6]/18' : 'hover:bg-white/[0.06]'
                   }`}
                 >
                   <CoverImage
@@ -254,7 +276,7 @@ export function Sidebar({
                   <div className="min-w-0 flex-1">
                     <div
                       className={`truncate text-sm font-semibold ${
-                        isActive ? 'text-[#1DB954]' : 'text-white'
+                        isActive ? 'text-[#A78BFA]' : 'text-white'
                       }`}
                     >
                       {art.name}
@@ -269,30 +291,61 @@ export function Sidebar({
             })}
         </div>
 
-        <button type="button" onClick={() => { onSelectView('downloads'); onCloseMobile(); }} className="mb-2 flex w-full items-center gap-2 rounded-md bg-[#1a1a1d] px-3 py-2 text-xs font-semibold text-zinc-300 hover:bg-[#252529]"><Download className="h-4 w-4" /> Offline Downloads</button>
+        {/* Clean hairline-separated utility footer */}
+        <div className="mt-2 space-y-0.5 border-t border-violet-300/10 pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectView('downloads');
+              onCloseMobile();
+            }}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
+              activeView === 'downloads'
+                ? 'bg-[#8B5CF6]/20 text-[#DDD6FE]'
+                : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+            }`}
+          >
+            <DownloadGlyph className="h-4 w-4 text-[#A78BFA]" /> Offline Downloads
+          </button>
 
-        {/* Utility shortcuts at bottom of sidebar */}
-        <div className="mt-2 flex gap-1.5 border-t border-white/[0.06] pt-2.5">
           <button
             type="button"
             onClick={() => {
-              onOpenVideos();
+              onSelectView('settings');
               onCloseMobile();
             }}
-            className="flex-1 rounded-md bg-[#1a1a1d] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-[#252529] hover:text-white"
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
+              activeView === 'settings' || activeView === 'profile' || activeView === 'personalise'
+                ? 'bg-[#8B5CF6]/20 text-[#DDD6FE]'
+                : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+            }`}
           >
-            Music Videos
+            <Settings className="h-4 w-4 text-[#A78BFA]" /> Appearance &amp; Settings
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onOpenSpotifyImport();
-              onCloseMobile();
-            }}
-            className="flex-1 rounded-md bg-[#1a1a1d] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-[#252529] hover:text-white"
-          >
-            Import Link
-          </button>
+
+          <div className="flex items-center gap-1 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenVideos();
+                onCloseMobile();
+              }}
+              className="flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+            >
+              Music Videos
+            </button>
+            <span aria-hidden="true" className="h-3 w-px bg-white/10" />
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSpotifyImport();
+                onCloseMobile();
+              }}
+              className="flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+            >
+              Import Link
+            </button>
+          </div>
         </div>
       </aside>
     </>

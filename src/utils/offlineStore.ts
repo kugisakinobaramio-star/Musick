@@ -122,6 +122,55 @@ export async function removeOfflineTrack(id: string): Promise<void> {
   });
 }
 
+export async function removeOfflineTracks(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite');
+    const store = tx.objectStore(OFFLINE_STORE_NAME);
+    for (const id of ids) {
+      store.delete(id);
+    }
+    tx.oncomplete = () => {
+      db.close();
+      for (const id of ids) {
+        const url = objectUrlCache.get(id);
+        if (url) {
+          URL.revokeObjectURL(url);
+          objectUrlCache.delete(id);
+        }
+        if (knownOfflineIdsCache) knownOfflineIdsCache.delete(id);
+      }
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+export async function clearAllOfflineTracks(): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite');
+    tx.objectStore(OFFLINE_STORE_NAME).clear();
+    tx.oncomplete = () => {
+      db.close();
+      for (const url of objectUrlCache.values()) {
+        URL.revokeObjectURL(url);
+      }
+      objectUrlCache.clear();
+      knownOfflineIdsCache = new Set();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
 export function getOrCreateOfflineObjectUrl(id: string, blob: Blob): string {
   const existing = objectUrlCache.get(id);
   if (existing) return existing;

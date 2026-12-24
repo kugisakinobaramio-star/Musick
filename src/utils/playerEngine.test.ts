@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addTrackToPlaylist,
+  cyclePlaybackSpeed,
   cycleQuality,
   createShuffleBag,
   decodeHtmlEntities,
@@ -25,8 +26,12 @@ import {
   isUnnecessaryNoLyricsTrack,
   isInstrumentalOrLowValueTrack,
   mapCoordsToRegion,
+  movePlaylistTrack,
+  normalizeCrossfadeSeconds,
+  normalizePlaybackSpeed,
   parseLrcLyrics,
   parsePlainLyricsToLines,
+  removePlaylistTrack,
   reorderQueueItem,
   removeQueueItem,
   rankDiscoverTracks,
@@ -37,6 +42,7 @@ import {
   resolveNextTrackIndex,
   scoreAuthenticTrackCandidate,
   selectSaavnArtistForMatch,
+  shouldUseCrossfadeSlot,
   scoreTrackForUser,
   selectStreamUrl,
   sortTracks,
@@ -773,3 +779,103 @@ test('Discover eligibility rejects emoji spam uploader handles and deduplicates 
   assert.equal(ranked.length, 1);
   assert.equal(ranked[0].id, 'dup-a');
 });
+
+test('playback speed and crossfade helpers normalize and cycle supported values', () => {
+  assert.equal(normalizePlaybackSpeed(1.25), 1.25);
+  assert.equal(normalizePlaybackSpeed(99), 1);
+  assert.equal(cyclePlaybackSpeed(0.75), 1);
+  assert.equal(cyclePlaybackSpeed(1.5), 0.75);
+  assert.equal(normalizeCrossfadeSeconds(3), 3);
+  assert.equal(normalizeCrossfadeSeconds(6), 6);
+  assert.equal(normalizeCrossfadeSeconds(12), 0);
+});
+
+test('movePlaylistTrack and removePlaylistTrack update target playlist immutably', () => {
+  const basePlaylists: CuratedPlaylist[] = [
+    {
+      id: 'pl-user',
+      name: 'User Mix',
+      description: 'desc',
+      image: '/cover1.jpg',
+      tracks: [sampleTracks[0], sampleTracks[1], sampleTracks[2]],
+      isUserCreated: true,
+    },
+  ];
+
+  const moved = movePlaylistTrack(basePlaylists, 'pl-user', 0, 2);
+  assert.equal(moved.moved, true);
+  assert.deepEqual(
+    moved.playlists[0].tracks.map((t) => t.id),
+    ['t2', 't3', 't1']
+  );
+  // Original remains untouched
+  assert.deepEqual(
+    basePlaylists[0].tracks.map((t) => t.id),
+    ['t1', 't2', 't3']
+  );
+
+  const invalidMove = movePlaylistTrack(basePlaylists, 'pl-user', -1, 2);
+  assert.equal(invalidMove.moved, false);
+
+  const removed = removePlaylistTrack(moved.playlists, 'pl-user', 1);
+  assert.equal(removed.removedTrack?.id, 't3');
+  assert.deepEqual(
+    removed.playlists[0].tracks.map((t) => t.id),
+    ['t2', 't1']
+  );
+
+  const invalidRemove = removePlaylistTrack(moved.playlists, 'missing', 0);
+  assert.equal(invalidRemove.removedTrack, null);
+});
+
+test('shouldUseCrossfadeSlot only switches audio elements when crossfading in foreground', () => {
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: false,
+      outgoingHasAudio: true,
+      outgoingPaused: false,
+    }),
+    true
+  );
+  // Backgrounded tab/WebView must reuse active unlocked element
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: true,
+      outgoingHasAudio: true,
+      outgoingPaused: false,
+    }),
+    false
+  );
+  // Crossfade disabled must reuse active unlocked element
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 0,
+      isBackgrounded: false,
+      outgoingHasAudio: true,
+      outgoingPaused: false,
+    }),
+    false
+  );
+  // No active playing outgoing audio
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: false,
+      outgoingHasAudio: true,
+      outgoingPaused: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: false,
+      outgoingHasAudio: false,
+      outgoingPaused: false,
+    }),
+    false
+  );
+});
+

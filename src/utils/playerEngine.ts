@@ -402,18 +402,12 @@ export function resolveActiveLyricPair(
     return { activeIndex: -1, current: '', next: '' };
   }
 
-  const hasTimedLines = lines.some((l) => l.time > 0);
-  if (!hasTimedLines && durationSec > 0) {
-    const progress = Math.max(0, Math.min(0.9999, currentTimeSec / durationSec));
-    const idx = Math.floor(progress * lines.length);
-    return {
-      activeIndex: idx,
-      current: lines[idx]?.text || '',
-      next: lines[idx + 1]?.text || '',
-    };
+  // Plain lyrics have no timestamps. Do not invent timing from track duration.
+  if (!lines.some((line) => line.time > 0)) {
+    return { activeIndex: -1, current: '', next: '' };
   }
 
-  let activeIdx = 0;
+  let activeIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].time <= currentTimeSec + 0.15) {
       activeIdx = i;

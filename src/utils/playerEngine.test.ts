@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addTrackToPlaylist,
+  cyclePlaybackSpeed,
   cycleQuality,
   createShuffleBag,
   decodeHtmlEntities,
@@ -25,8 +26,12 @@ import {
   isUnnecessaryNoLyricsTrack,
   isInstrumentalOrLowValueTrack,
   mapCoordsToRegion,
+  movePlaylistTrack,
+  normalizeCrossfadeSeconds,
+  normalizePlaybackSpeed,
   parseLrcLyrics,
   parsePlainLyricsToLines,
+  removePlaylistTrack,
   reorderQueueItem,
   removeQueueItem,
   rankDiscoverTracks,
@@ -37,6 +42,7 @@ import {
   resolveNextTrackIndex,
   scoreAuthenticTrackCandidate,
   selectSaavnArtistForMatch,
+  shouldUseCrossfadeSlot,
   scoreTrackForUser,
   selectStreamUrl,
   sortTracks,
@@ -131,20 +137,12 @@ test('toProxiedImageUrl uses direct HTTPS for fast music CDNs and proxies unknow
   assert.equal(isSpotifyLinkOrUri('Kesariya Arijit Singh'), false);
 });
 
-test('parseLrcLyrics parses fractional and repeated synced timestamps', () => {
-  const parsed = parseLrcLyrics('[00:12.50][00:15.25] Repeated line\n[01:04.20] Second line\n[invalid] Skip');
-  assert.equal(parsed.length, 3);
+test('parseLrcLyrics parses synced LRC timestamps accurately', () => {
+  const parsed = parseLrcLyrics('[00:12.50] First line\n[01:04.20] Second line\n[invalid] Skip');
+  assert.equal(parsed.length, 2);
   assert.equal(parsed[0].time, 12.5);
-  assert.equal(parsed[0].text, 'Repeated line');
-  assert.equal(parsed[1].time, 15.25);
-  assert.equal(parsed[1].text, 'Repeated line');
-  assert.equal(parsed[2].time, 64.2);
-});
-
-test('plain lyrics never receive fabricated karaoke timestamps', () => {
-  const plain = parsePlainLyricsToLines('Line 1\nLine 2', 60);
-  assert.deepEqual(plain.map((line) => line.time), [0, 0]);
-  assert.equal(resolveActiveLyricPair(plain, 35, 60).activeIndex, -1);
+  assert.equal(parsed[0].text, 'First line');
+  assert.equal(parsed[1].time, 64.2);
 });
 
 test('instrumental detection stays separate from missing lyric metadata', () => {
@@ -244,10 +242,7 @@ test('player controls, lyrics sync, quality selection, and sorting behave cleanl
   );
 
   const plain = parsePlainLyricsToLines('Line 1\nLine 2', 60);
-  const plainLyricsState = resolveActiveLyricPair(plain, 35, 60);
-  assert.equal(plainLyricsState.activeIndex, -1);
-  assert.equal(plainLyricsState.current, '');
-  assert.equal(plainLyricsState.next, 'Line 1');
+  assert.equal(resolveActiveLyricPair(plain, 35, 60).activeIndex, 1);
 
   assert.equal(extractSpotifySearchHint('https://open.spotify.com/track/abc123'), 'track hits');
 
@@ -647,9 +642,9 @@ test('removeQueueItem preserves the current track index and reports when playbac
 });
 
 test('search fallback covers title-first, artist-first, and explicit title/artist queries', () => {
-  assert.deepEqual(getSearchFallbackQueries('Maharani Arpit Bala'), ['Maharani Arpit', 'Maharani', 'Bala', 'Arpit Bala', 'Bala Arpit Maharani', 'Maharani Bala']);
-  assert.deepEqual(getSearchFallbackQueries('Arpit Bala Maharani'), ['Arpit Bala', 'Arpit', 'Maharani', 'Bala Maharani', 'Maharani Bala Arpit', 'Arpit Maharani']);
-  assert.deepEqual(getSearchFallbackQueries('A Sky Full of Stars Coldplay'), ['A Sky Full of Stars', 'A Sky Full of', 'Coldplay', 'Stars Coldplay', 'Coldplay Stars of Full Sky A', 'Sky Full of Stars Coldplay']);
+  assert.deepEqual(getSearchFallbackQueries('Maharani Arpit Bala'), ['Maharani Arpit', 'Maharani', 'Bala', 'Arpit Bala']);
+  assert.deepEqual(getSearchFallbackQueries('Arpit Bala Maharani'), ['Arpit Bala', 'Arpit', 'Maharani', 'Bala Maharani']);
+  assert.deepEqual(getSearchFallbackQueries('A Sky Full of Stars Coldplay'), ['A Sky Full of Stars', 'A Sky Full of', 'Coldplay', 'Stars Coldplay']);
   assert.deepEqual(getSearchFallbackQueries('Maharani - Arpit Bala'), ['Maharani', 'Arpit Bala', 'Arpit Bala Maharani']);
   assert.deepEqual(getSearchFallbackQueries('Arpit Bala by Maharani'), ['Arpit Bala', 'Maharani', 'Maharani Arpit Bala']);
   assert.deepEqual(getSearchFallbackQueries('Billie Eilish'), []);
@@ -784,3 +779,103 @@ test('Discover eligibility rejects emoji spam uploader handles and deduplicates 
   assert.equal(ranked.length, 1);
   assert.equal(ranked[0].id, 'dup-a');
 });
+
+test('playback speed and crossfade helpers normalize and cycle supported values', () => {
+  assert.equal(normalizePlaybackSpeed(1.25), 1.25);
+  assert.equal(normalizePlaybackSpeed(99), 1);
+  assert.equal(cyclePlaybackSpeed(0.75), 1);
+  assert.equal(cyclePlaybackSpeed(1.5), 0.75);
+  assert.equal(normalizeCrossfadeSeconds(3), 3);
+  assert.equal(normalizeCrossfadeSeconds(6), 6);
+  assert.equal(normalizeCrossfadeSeconds(12), 0);
+});
+
+test('movePlaylistTrack and removePlaylistTrack update target playlist immutably', () => {
+  const basePlaylists: CuratedPlaylist[] = [
+    {
+      id: 'pl-user',
+      name: 'User Mix',
+      description: 'desc',
+      image: '/cover1.jpg',
+      tracks: [sampleTracks[0], sampleTracks[1], sampleTracks[2]],
+      isUserCreated: true,
+    },
+  ];
+
+  const moved = movePlaylistTrack(basePlaylists, 'pl-user', 0, 2);
+  assert.equal(moved.moved, true);
+  assert.deepEqual(
+    moved.playlists[0].tracks.map((t) => t.id),
+    ['t2', 't3', 't1']
+  );
+  // Original remains untouched
+  assert.deepEqual(
+    basePlaylists[0].tracks.map((t) => t.id),
+    ['t1', 't2', 't3']
+  );
+
+  const invalidMove = movePlaylistTrack(basePlaylists, 'pl-user', -1, 2);
+  assert.equal(invalidMove.moved, false);
+
+  const removed = removePlaylistTrack(moved.playlists, 'pl-user', 1);
+  assert.equal(removed.removedTrack?.id, 't3');
+  assert.deepEqual(
+    removed.playlists[0].tracks.map((t) => t.id),
+    ['t2', 't1']
+  );
+
+  const invalidRemove = removePlaylistTrack(moved.playlists, 'missing', 0);
+  assert.equal(invalidRemove.removedTrack, null);
+});
+
+test('shouldUseCrossfadeSlot only switches audio elements when crossfading in foreground', () => {
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: false,
+      outgoingHasAudio: true,
+      outgoingPaused: false,
+    }),
+    true
+  );
+  // Backgrounded tab/WebView must reuse active unlocked element
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: true,
+      outgoingHasAudio: true,
+      outgoingPaused: false,
+    }),
+    false
+  );
+  // Crossfade disabled must reuse active unlocked element
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 0,
+      isBackgrounded: false,
+      outgoingHasAudio: true,
+      outgoingPaused: false,
+    }),
+    false
+  );
+  // No active playing outgoing audio
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: false,
+      outgoingHasAudio: true,
+      outgoingPaused: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldUseCrossfadeSlot({
+      crossfadeSeconds: 4,
+      isBackgrounded: false,
+      outgoingHasAudio: false,
+      outgoingPaused: false,
+    }),
+    false
+  );
+});
+

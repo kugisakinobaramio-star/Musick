@@ -86,7 +86,6 @@ const FAST_CDN_HOSTS = [
   'dzcdn.net',
   'ytimg.com',
   'audius.co',
-  'audiusindex.org',
   'coverartarchive.org',
   'archive.org',
 ];
@@ -283,25 +282,16 @@ export function getSearchFallbackQueries(query: string): string[] {
   }
 
   const tokens = trimmed.split(/\s+/).filter(Boolean);
-  if (tokens.length < 3) return []; // Two-word artist/title searches are already sufficiently specific.
+  if (tokens.length < 3) return [];
 
-  // Support title-first, artist-first, reordered words and common filler
-  // words. Candidate ranking still checks title/artist overlap.
-  const stopWords = new Set(['the', 'a', 'an', 'and', 'or', 'song', 'track', 'play', 'music', 'by', 'from']);
-  const core = tokens.filter((token) => !stopWords.has(token.toLowerCase()));
-  const variants = [
+  // Free-text searches have no dependable title/artist boundary. Try
+  // prefixes and suffixes so title-first and artist-first input both work.
+  return [
     tokens.slice(0, -1).join(' '),
     tokens.slice(0, -2).join(' '),
     tokens.slice(-1).join(' '),
     tokens.slice(-2).join(' '),
-    [...tokens].reverse().join(' '),
-    core.join(' '),
-    core.length > 2 ? core.slice(1).join(' ') : '',
-    core.length > 2 ? [core[0], ...core.slice(2)].join(' ') : '',
-  ];
-  return [...new Set(variants.map((candidate) => candidate.trim()).filter(Boolean))]
-    .filter((candidate) => candidate.toLowerCase() !== trimmed.toLowerCase())
-    .slice(0, 6);
+  ].filter((candidate, index, all) => Boolean(candidate) && all.indexOf(candidate) === index);
 }
 
 export function isRelevantSongSearchCandidate(
@@ -370,72 +360,72 @@ export function isMatchingLyricsCandidate(
 
 export function parseLrcLyrics(lrcText: string): LyricLine[] {
   const out: LyricLine[] = [];
-  const lines = String(lrcText || '').split(/\r?\n/);
+  const lines = String(lrcText || '').split('\n');
   for (const raw of lines) {
-    // LRC commonly places several timestamps before one lyric line.
-    // Expand every timestamp so each repeated chorus line highlights at its
-    // own playback position instead of silently dropping all but the first.
-    const timestampPattern = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
-    const timestamps: number[] = [];
-    let match: RegExpExecArray | null;
-    while ((match = timestampPattern.exec(raw)) !== null) {
-      const mins = Number(match[1]);
-      const secs = Number(match[2]);
-      const fraction = match[3] ? Number(match[3].padEnd(3, '0')) / 1000 : 0;
-      if (secs >= 60) continue;
-      timestamps.push(Math.round((mins * 60 + secs + fraction) * 100) / 100);
-    }
-    if (!timestamps.length) continue;
-    const text = raw.replace(timestampPattern, '').trim();
+    const match = raw.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
+    if (!match) continue;
+    const mins = Number(match[1]);
+    const secs = Number(match[2]);
+    const msPart = match[3] ? Number(match[3].padEnd(3, '0')) / 1000 : 0;
+    const text = match[4].trim();
     if (!text) continue;
-    for (const time of timestamps) out.push({ time, text });
+    out.push({
+      time: Math.round((mins * 60 + secs + msPart) * 10) / 10,
+      text,
+    });
   }
   return out.sort((a, b) => a.time - b.time);
 }
 
-export function parsePlainLyricsToLines(rawLyrics: string, _durationSec: number): LyricLine[] {
-  // Plain lyrics have no timing metadata. Keep every timestamp at zero so
-  // consumers cannot mistake evenly spaced guesses for real karaoke timing.
-  return String(rawLyrics || '')
-    .split(/\r?\n/)
+export function parsePlainLyricsToLines(rawLyrics: string, durationSec: number): LyricLine[] {
+  const cleaned = String(rawLyrics || '')
+    .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .slice(0, 120)
-    .map((text) => ({ time: 0, text }));
+    .slice(0, 120);
+
+  if (!cleaned.length) return [];
+  const effectiveDuration = durationSec > 10 ? durationSec : 180;
+  const interval = effectiveDuration / cleaned.length;
+  return cleaned.map((text, idx) => ({
+    time: Math.round(idx * interval * 10) / 10,
+    text,
+  }));
 }
 
 export function resolveActiveLyricPair(
   lines: LyricLine[],
   currentTimeSec: number,
-  _durationSec: number
+  durationSec: number
 ): { activeIndex: number; current: string; next: string } {
-  if (!lines.length) return { activeIndex: -1, current: '', next: '' };
-
-  // Plain lyrics have no timing metadata. Never manufacture a karaoke clock
-  // from track duration; show the text without a misleading active-line marker.
-  const hasTimedLines = lines.some((line) => Number.isFinite(line.time) && line.time > 0);
-  if (!hasTimedLines) {
-    return { activeIndex: -1, current: '', next: lines[0]?.text || '' };
+  if (!lines.length) {
+    return { activeIndex: -1, current: '', next: '' };
   }
 
-  const targetTime = Math.max(0, currentTimeSec) + 0.08;
-  let low = 0;
-  let high = lines.length - 1;
-  let activeIdx = -1;
-  while (low <= high) {
-    const mid = (low + high) >>> 1;
-    if (lines[mid].time <= targetTime) {
-      activeIdx = mid;
-      low = mid + 1;
+  const hasTimedLines = lines.some((l) => l.time > 0);
+  if (!hasTimedLines && durationSec > 0) {
+    const progress = Math.max(0, Math.min(0.9999, currentTimeSec / durationSec));
+    const idx = Math.floor(progress * lines.length);
+    return {
+      activeIndex: idx,
+      current: lines[idx]?.text || '',
+      next: lines[idx + 1]?.text || '',
+    };
+  }
+
+  let activeIdx = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].time <= currentTimeSec + 0.15) {
+      activeIdx = i;
     } else {
-      high = mid - 1;
+      break;
     }
   }
 
   return {
     activeIndex: activeIdx,
-    current: activeIdx >= 0 ? lines[activeIdx]?.text || '' : '',
-    next: lines[activeIdx + 1]?.text || lines[0]?.text || '',
+    current: lines[activeIdx]?.text || '',
+    next: lines[activeIdx + 1]?.text || '',
   };
 }
 
@@ -684,7 +674,24 @@ export function isInstrumentalOrLowValueTrack(track: Track): boolean {
     'type beat',
     'minus one',
     'sped up',
+    'speed up',
     'slowed + reverb',
+    'slowed reverb',
+    'slowed & reverb',
+    'slowed and reverb',
+    'slowed n reverb',
+    '8d audio',
+    '8d version',
+    'bass boosted',
+    'bass boost',
+    'lyrical video',
+    'lyric video',
+    'status video',
+    'video song',
+    'audio song',
+    'english summer',
+    'english sommers',
+    'summer english',
     'white noise',
     'rain sound',
   ];
@@ -921,6 +928,25 @@ export function toggleTrackInLiked(
   return { nextMap, added: true };
 }
 
+export const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
+export const CROSSFADE_SECONDS_OPTIONS = [0, 3, 6] as const;
+
+export function normalizePlaybackSpeed(value: unknown): number {
+  const num = Number(value);
+  return (PLAYBACK_SPEEDS as readonly number[]).includes(num) ? num : 1;
+}
+
+export function cyclePlaybackSpeed(current: number): number {
+  const normalized = normalizePlaybackSpeed(current);
+  const idx = (PLAYBACK_SPEEDS as readonly number[]).indexOf(normalized);
+  return PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+}
+
+export function normalizeCrossfadeSeconds(value: unknown): number {
+  const num = Number(value);
+  return (CROSSFADE_SECONDS_OPTIONS as readonly number[]).includes(num) ? num : 0;
+}
+
 export function addTrackToPlaylist(
   playlists: CuratedPlaylist[],
   playlistId: string,
@@ -934,6 +960,60 @@ export function addTrackToPlaylist(
     return { ...pl, tracks: [...pl.tracks, track] };
   });
   return { playlists: next, added };
+}
+
+export function movePlaylistTrack(
+  playlists: CuratedPlaylist[],
+  playlistId: string,
+  fromIndex: number,
+  toIndex: number
+): { playlists: CuratedPlaylist[]; moved: boolean } {
+  let moved = false;
+  const next = playlists.map((pl) => {
+    if (pl.id !== playlistId) return pl;
+    if (
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= pl.tracks.length ||
+      toIndex >= pl.tracks.length ||
+      fromIndex === toIndex
+    ) {
+      return pl;
+    }
+    const updatedTracks = pl.tracks.slice();
+    const [item] = updatedTracks.splice(fromIndex, 1);
+    updatedTracks.splice(toIndex, 0, item);
+    moved = true;
+    return {
+      ...pl,
+      tracks: updatedTracks,
+      image: pl.image || updatedTracks[0]?.image || pl.image,
+    };
+  });
+  return { playlists: next, moved };
+}
+
+export function removePlaylistTrack(
+  playlists: CuratedPlaylist[],
+  playlistId: string,
+  removeIndex: number
+): { playlists: CuratedPlaylist[]; removedTrack: Track | null } {
+  let removedTrack: Track | null = null;
+  const next = playlists.map((pl) => {
+    if (pl.id !== playlistId) return pl;
+    if (!Number.isInteger(removeIndex) || removeIndex < 0 || removeIndex >= pl.tracks.length) {
+      return pl;
+    }
+    removedTrack = pl.tracks[removeIndex] || null;
+    const updatedTracks = pl.tracks.filter((_, idx) => idx !== removeIndex);
+    return {
+      ...pl,
+      tracks: updatedTracks,
+    };
+  });
+  return { playlists: next, removedTrack };
 }
 
 export function removeQueueItem(
@@ -1075,17 +1155,38 @@ export function trackMatchesDiscoverMood(track: Track, mood: DiscoverMood): bool
 export function isQualityDiscoverTrack(track: Track): boolean {
   const artistClean = String(track?.artist || '').trim();
   const titleClean = String(track?.name || '').trim();
+  // Replace underscores/hyphens with spaces so \b matches scraped tokens like "_pagalworld_320kbps"
+  const titleNormalized = titleClean.replace(/[_-]+/g, ' ');
+  const artistNormalized = artistClean.replace(/[_-]+/g, ' ');
   const hasSpamSymbols = /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(artistClean);
   const hasRipFilenameNoise =
     /^_+/.test(titleClean) ||
-    /\b(full\s+video\s+song|mp3[_\s-]*\d+k|lyrical\s+video|whatsapp\s+status|ringtone)\b/i.test(titleClean) ||
-    /\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]/i.test(titleClean);
+    /\.(?:mp3|flac|wav|m4a|aac|ogg)$/i.test(titleClean) ||
+    /\b(full\s+video\s+song|full\s+audio\s+song|full\s+album|mp3\s*\d+k?|lyrical\s+video|whatsapp\s+status|caller\s*tune|ringtone|status\s+video)\b/i.test(titleNormalized) ||
+    /\b(dj\s+mix|non\s*stop|jukebox|megamix|back\s+to\s+back|mashup|medley|best\s+of|compilation|1\s*hour)\b/i.test(titleNormalized) ||
+    /\b(pagalworld|pagalnew|djpunjab|mr\s*jatt|pendujatt|songs?\.pk|raagsong|wapking|\d{2,3}\s*kbps)\b/i.test(titleNormalized) ||
+    /\b(8d\s+audio|bass\s+boosted|slowed\s*(?:\+|&|n)?\s*reverb|teaser|trailer|dialogue|podcast)\b/i.test(titleNormalized) ||
+    /\b(?:english|hindi|punjabi|tamil|telugu|korean|japanese)\s+(?:songs?|music|hits?|tracks?|beats?|pop\s+songs?|mix|playlist|collection|jukebox|special)\b/i.test(titleNormalized) ||
+    /\b(?:indie\s*pop|pop|rock|jazz|hip\s*hop|lofi|lo\s*fi|ambient|r&b|rnb|edm|acoustic)\s+(?:song|track|music|girl|swing|beat|vibe|tune|type|playlist)s?\b/i.test(titleNormalized) ||
+    /^(?:r&b|rnb|indie\s*pop|hip\s*hop|electronic|alternative\s*rock|afrobeats|latin\s*pop|punjabi\s*pop|j\s*pop|english\s*pop|english\s*songs?|hindi\s*songs?|punjabi\s*songs?)$/i.test(titleNormalized) ||
+    /\benglish\s+(?:demo|girl|beats?|type\s+beat)\b/i.test(titleNormalized) ||
+    /\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]/i.test(titleNormalized);
+  const isJunkArtist =
+    /^various\s+artists?$/i.test(artistNormalized) ||
+    /^unknown(?:\s+artist)?$/i.test(artistNormalized) ||
+    /^(?:t\s*series|zee\s*music(?:\s*company)?|sony\s*music(?:\s*india)?|saregama|tips\s*official|yrf)$/i.test(artistNormalized) ||
+    /\b(pagalworld|pagalnew|djpunjab|mr\s*jatt|pendujatt|karaoke|ringtone)\b/i.test(artistNormalized);
+  const isOverlongCreditDump =
+    titleClean.length > 95 &&
+    (titleClean.includes('|') || titleClean.includes('_') || (titleClean.match(/,/g) || []).length >= 2);
   return Boolean(
     track?.id &&
     titleClean &&
     artistClean &&
     !hasSpamSymbols &&
     !hasRipFilenameNoise &&
+    !isJunkArtist &&
+    !isOverlongCreditDump &&
     !track.metadataOnly &&
     track.sourceAvailability !== 'metadata' &&
     track.sourceAvailability !== 'preview' &&
@@ -1253,3 +1354,30 @@ export function rankDiscoverTracks(
   }
   return ranked;
 }
+
+export interface CrossfadeSlotInput {
+  crossfadeSeconds: number;
+  isBackgrounded: boolean;
+  outgoingHasAudio: boolean;
+  outgoingPaused: boolean;
+}
+
+/**
+ * Only ping-pong to a second <audio> element when crossfading in the foreground.
+ * In background tabs/WebViews or with crossfade disabled, reusing the single
+ * active unlocked element preserves OS audio focus and avoids autoplay rejections.
+ */
+export function shouldUseCrossfadeSlot({
+  crossfadeSeconds,
+  isBackgrounded,
+  outgoingHasAudio,
+  outgoingPaused,
+}: CrossfadeSlotInput): boolean {
+  return Boolean(
+    crossfadeSeconds > 0 &&
+    !isBackgrounded &&
+    outgoingHasAudio &&
+    !outgoingPaused
+  );
+}
+

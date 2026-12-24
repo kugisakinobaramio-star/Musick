@@ -1,11 +1,12 @@
-const ASSET_EXTENSIONS = /\\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
+const ASSET_EXTENSIONS = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
 
 export async function load(url, context, nextLoad) {
-  if (ASSET_EXTENSIONS.test(new URL(url).pathname)) {
+  const pathname = new URL(url).pathname;
+  if (ASSET_EXTENSIONS.test(pathname)) {
     return {
       format: 'module',
       shortCircuit: true,
-      source: `export default ${JSON.stringify(url)};`,
+      source: \`export default \${JSON.stringify(url)};\`,
     };
   }
 

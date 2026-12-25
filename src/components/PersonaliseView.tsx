@@ -564,8 +564,18 @@ export function PersonaliseView({
               onChange={(e) => setArtistQuery(e.target.value)}
               placeholder="Search suggested artists…"
               aria-label="Search suggested artists"
-              className="min-h-11 w-full rounded-xl border border-white/10 bg-[#120d22] pl-10 pr-3.5 text-sm text-white placeholder-zinc-500 focus:border-violet-400/70 focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-white/10 bg-[#120d22] pl-10 pr-9 text-sm text-white placeholder-zinc-500 focus:border-violet-400/70 focus:outline-none"
             />
+            {artistQuery && (
+              <button
+                type="button"
+                onClick={() => setArtistQuery('')}
+                aria-label="Clear artist search"
+                className="absolute right-2.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
           <div className="flex gap-2">
             <input
@@ -594,50 +604,63 @@ export function PersonaliseView({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {filteredArtistCatalog.map((art) => {
-            const selected = favoriteArtists.some(
-              (a) => a.toLowerCase() === art.name.toLowerCase()
-            );
-            const disabled = !selected && favoriteArtists.length >= MAX_ARTISTS;
-            return (
-              <button
-                key={art.name}
-                type="button"
-                aria-pressed={selected}
-                disabled={disabled}
-                onClick={() => toggleArtist(art.name)}
-                className={`flex min-h-14 items-center gap-2.5 rounded-xl border p-2 text-left transition disabled:opacity-45 ${
-                  selected
-                    ? 'border-violet-400/80 bg-[#8B5CF6]/20'
-                    : 'border-white/[0.08] bg-[#120d22] hover:border-white/20 hover:bg-[#18122b]'
-                }`}
-              >
-                {art.image ? (
-                  <CoverImage
-                    src={art.image}
-                    alt={art.name}
-                    className="h-9 w-9 shrink-0 rounded-full object-cover"
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${
-                      selected ? 'bg-[#8B5CF6] text-white' : 'bg-white/10 text-zinc-200'
-                    }`}
-                  >
-                    {getInitials(art.name)}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-xs font-bold text-white">{art.name}</div>
-                  <div className="truncate text-[11px] text-zinc-400">{art.meta}</div>
-                </div>
-                {selected && <Check className="h-4 w-4 shrink-0 text-[#C4B5FD]" />}
-              </button>
-            );
-          })}
-        </div>
+        {filteredArtistCatalog.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {filteredArtistCatalog.map((art) => {
+              const selected = favoriteArtists.some(
+                (a) => a.toLowerCase() === art.name.toLowerCase()
+              );
+              const disabled = !selected && favoriteArtists.length >= MAX_ARTISTS;
+              return (
+                <button
+                  key={art.name}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={disabled}
+                  onClick={() => toggleArtist(art.name)}
+                  className={`flex min-h-14 items-center gap-2.5 rounded-xl border p-2 text-left transition disabled:opacity-45 ${
+                    selected
+                      ? 'border-violet-400/80 bg-[#8B5CF6]/20'
+                      : 'border-white/[0.08] bg-[#120d22] hover:border-white/20 hover:bg-[#18122b]'
+                  }`}
+                >
+                  {art.image ? (
+                    <CoverImage
+                      src={art.image}
+                      alt={art.name}
+                      className="h-9 w-9 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                        selected ? 'bg-[#8B5CF6] text-white' : 'bg-white/10 text-zinc-200'
+                      }`}
+                    >
+                      {getInitials(art.name)}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-bold text-white">{art.name}</div>
+                    <div className="truncate text-[11px] text-zinc-400">{art.meta}</div>
+                  </div>
+                  {selected && <Check className="h-4 w-4 shrink-0 text-[#C4B5FD]" />}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-[#120d22] px-4 py-3 text-xs text-zinc-400">
+            <span>No suggested artists match &ldquo;{artistQuery.trim()}&rdquo;. You can still add them by name above.</span>
+            <button
+              type="button"
+              onClick={() => setArtistQuery('')}
+              className="font-semibold text-[#C4B5FD] hover:text-white"
+            >
+              Clear search
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Section 6: Feed Quality Controls */}

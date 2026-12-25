@@ -24,11 +24,14 @@ drawable = res / "drawable"
 drawable.mkdir(parents=True, exist_ok=True)
 (drawable / "ic_musick_foreground.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
-<path android:fillColor="#62F58A" android:pathData="M15,65h12l8,-19 12,39 12,-54 12,67 12,-49 9,26 8,-10h13"/>
+<path android:fillColor="#C4B5FD" android:pathData="M43,22c0,-3 2,-5 5,-5h6v56c0,16 -11,28 -27,28C14,101 6,94 6,83c0,-13 11,-22 25,-22 4,0 9,1 12,3z
+M64,24h11v80h-11z
+M73,60l28,-35h15L84,66z
+M78,62l38,42h-15L70,72z"/>
 </vector>
 """, encoding="utf-8")
 (drawable / "ic_musick_background.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#050706"/></shape>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#0B0714"/></shape>
 """, encoding="utf-8")
 
 adaptive = res / "mipmap-anydpi-v26"
@@ -45,8 +48,11 @@ fallback = res / "mipmap-anydpi"
 fallback.mkdir(parents=True, exist_ok=True)
 (fallback / "ic_launcher.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
-<path android:fillColor="#050706" android:pathData="M0,0h128v128H0z"/>
-<path android:fillColor="#62F58A" android:pathData="M15,65h12l8,-19 12,39 12,-54 12,67 12,-49 9,26 8,-10h13"/>
+<path android:fillColor="#0B0714" android:pathData="M0,0h128v128H0z"/>
+<path android:fillColor="#C4B5FD" android:pathData="M43,22c0,-3 2,-5 5,-5h6v56c0,16 -11,28 -27,28C14,101 6,94 6,83c0,-13 11,-22 25,-22 4,0 9,1 12,3z
+M64,24h11v80h-11z
+M73,60l28,-35h15L84,66z
+M78,62l38,42h-15L70,72z"/>
 </vector>
 """, encoding="utf-8")
 (fallback / "ic_launcher_round.xml").write_text((fallback / "ic_launcher.xml").read_text(encoding="utf-8"), encoding="utf-8")
@@ -60,8 +66,11 @@ fallback.mkdir(parents=True, exist_ok=True)
     android:viewportWidth="128"
     android:viewportHeight="128">
     <path
-        android:fillColor="#62F58A"
-        android:pathData="M15,65h12l8,-19 12,39 12,-54 12,67 12,-49 9,26 8,-10h13"/>
+        android:fillColor="#C4B5FD"
+        android:pathData="M43,22c0,-3 2,-5 5,-5h6v56c0,16 -11,28 -27,28C14,101 6,94 6,83c0,-13 11,-22 25,-22 4,0 9,1 12,3z
+M64,24h11v80h-11z
+M73,60l28,-35h15L84,66z
+M78,62l38,42h-15L70,72z"/>
 </vector>
 """, encoding="utf-8")
 (drawable / "musick_launch_background.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
@@ -86,7 +95,7 @@ else:
 splash_color = colors_root.find("./color[@name='musick_splash_background']")
 if splash_color is None:
     splash_color = ET.SubElement(colors_root, "color", {"name": "musick_splash_background"})
-splash_color.text = "#050706"
+splash_color.text = "#0B0714"
 colors_tree.write(colors, encoding="utf-8", xml_declaration=True)
 
 styles = res / "values" / "styles.xml"

@@ -15,7 +15,16 @@ import { OfflineDownloadsView } from './components/OfflineDownloadsView';
 import { LyricsView } from './components/LyricsView';
 import { OfflineIndicator } from './components/PWAControls';
 import { fetchAiRadio, filterTracksWithAi } from './utils/aiApi';
-import { clearDiscoveryAndSearchCaches } from './utils/appReset';
+import {
+  CACHE_CLEARED_EVENT,
+  clearBrowserRuntimeCaches,
+  clearDiscoveryAndSearchCachesDetailed,
+  clearSessionAppStorage,
+  formatClearCacheSummary,
+  type CacheClearedEventDetail,
+  type ClearCacheOptions,
+  type ClearCacheSummary,
+} from './utils/appReset';
 import { parseAssistantUrl, parseVoiceQuery, type AssistantIntent } from './utils/assistantLinks';
 import { MusicKKPlayback } from './utils/nativeAndroid';
 import { computeListeningStats } from './utils/listeningStats';
@@ -76,6 +85,7 @@ import {
 } from './utils/artistProfile';
 import {
   buildTasteProfile,
+  clearMusicApiMemoryCaches,
   fetchBackendUserState,
   fetchPlayableDiscoveries,
   fetchTrackLyrics,
@@ -2859,16 +2869,30 @@ export default function App() {
     showToast('Local taste profile reset. Your Library was kept intact.');
   }, [showToast]);
 
-  const handleClearCacheAndRefresh = useCallback(async () => {
-    try {
-      clearDiscoveryAndSearchCaches(window.localStorage);
-    } catch {
-      // Ignore storage cleanup errors
-    }
-    setHiddenDiscoverIds([]);
+  const handleClearCacheAndRefresh = useCallback(async (
+    options: ClearCacheOptions = {}
+  ): Promise<ClearCacheSummary> => {
+    const storage = clearDiscoveryAndSearchCachesDetailed(window.localStorage, options);
+    const session = options.includeSessionStorage === false
+      ? { count: 0, bytes: 0 }
+      : clearSessionAppStorage(window.sessionStorage);
+    const memoryEntries = clearMusicApiMemoryCaches();
+    const browser = options.includeBrowserCaches === false
+      ? { deletedCaches: 0, deletedEntries: 0, freedBytes: 0 }
+      : await clearBrowserRuntimeCaches(window.caches);
+
+    const includeHidden = options.includeHidden ?? true;
+    const includeRecentSearches = options.includeRecentSearches ?? true;
+    window.dispatchEvent(new CustomEvent<CacheClearedEventDetail>(CACHE_CLEARED_EVENT, {
+      detail: { includeHidden, includeRecentSearches },
+    }));
+
+    if (includeHidden) setHiddenDiscoverIds([]);
     setRegionalTracks([]);
     setPersonalizedFeedTracks([]);
     setGlobalTracks([]);
+
+    let refreshedDiscovery = false;
     try {
       const [freshGlobal, freshRegional] = await Promise.all([
         fetchPlayableDiscoveries('GLOBAL', true),
@@ -2877,10 +2901,24 @@ export default function App() {
       setGlobalTracks(freshGlobal);
       setGlobalTracksLoaded(true);
       setRegionalTracks(freshRegional);
+      refreshedDiscovery = true;
     } catch {
       setGlobalTracksLoaded(true);
     }
-    showToast('Cache cleared and discovery refreshed.');
+
+    const summary: ClearCacheSummary = {
+      removedStorageKeys: storage.count,
+      removedSessionKeys: session.count,
+      removedMemoryEntries: memoryEntries,
+      removedBrowserCaches: browser.deletedCaches,
+      removedBrowserEntries: browser.deletedEntries,
+      freedBytes: storage.bytes + session.bytes + browser.freedBytes,
+      clearedHidden: includeHidden,
+      clearedRecentSearches: includeRecentSearches,
+      refreshedDiscovery,
+    };
+    showToast(formatClearCacheSummary(summary));
+    return summary;
   }, [region, showToast]);
 
   const handleResetEverything = useCallback(async () => {
@@ -3847,6 +3885,7 @@ export default function App() {
                 onCreateBackup={cloudSync.createManualBackup}
                 onRestoreBackup={cloudSync.restoreBackup}
                 onReviewMigration={cloudSync.openMigrationPreviewIfPending}
+                onRunAssistantIntent={(intent) => void executeAssistantIntent(intent)}
                 onOpenSettings={() => navigateTo('settings', null)}
                 onBackToProfile={() => navigateTo('profile', null)}
                 onOpenPersonalise={() => navigateTo('personalise', null)}

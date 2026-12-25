@@ -16,6 +16,8 @@ import { LyricsView } from './components/LyricsView';
 import { OfflineIndicator } from './components/PWAControls';
 import { fetchAiRadio, filterTracksWithAi } from './utils/aiApi';
 import { clearDiscoveryAndSearchCaches } from './utils/appReset';
+import { parseAssistantUrl, parseVoiceQuery, type AssistantIntent } from './utils/assistantLinks';
+import { MusicKKPlayback } from './utils/nativeAndroid';
 import { computeListeningStats } from './utils/listeningStats';
 import {
   requestNativeNotificationPermission,
@@ -3277,6 +3279,152 @@ export default function App() {
       onAction: () => openPlaylistCollection(newPl),
     });
   }, [openPlaylistCollection, queue, showToast, userPlaylists.length]);
+
+
+  const findPlaylistByAssistantQuery = useCallback((rawName: string): CuratedPlaylist | null => {
+    const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9\\s]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    const target = norm(rawName);
+    if (!target) return null;
+    return userPlaylists.find((p) => norm(p.name) === target)
+      || userPlaylists.find((p) => norm(p.name).startsWith(target))
+      || userPlaylists.find((p) => norm(p.name).includes(target))
+      || null;
+  }, [userPlaylists]);
+
+  const executeAssistantIntent = useCallback(async (intent: AssistantIntent) => {
+    const maybeShuffle = (items: Track[], enabled?: boolean) =>
+      enabled ? [...items].sort(() => Math.random() - 0.5) : items;
+    switch (intent.type) {
+      case 'play_liked': {
+        if (!likedTracks.length) { openLikedCollection(); showToast('No liked songs yet'); return; }
+        playTrackList(maybeShuffle(likedTracks, intent.shuffle), 0);
+        if (intent.shuffle) setShuffle(true);
+        openLikedCollection();
+        return;
+      }
+      case 'play_recent': {
+        if (!recentlyPlayed.length) { openRecentCollection(); showToast('No recent songs yet'); return; }
+        playTrackList(maybeShuffle(recentlyPlayed, intent.shuffle), 0);
+        if (intent.shuffle) setShuffle(true);
+        openRecentCollection();
+        return;
+      }
+      case 'play_playlist': {
+        const playlist = findPlaylistByAssistantQuery(intent.name);
+        if (!playlist) { setSearchQuery(intent.name); navigateTo('search', null); showToast('Playlist not found'); return; }
+        openPlaylistCollection(playlist);
+        if (playlist.tracks.length) playTrackList(maybeShuffle(playlist.tracks, intent.shuffle), 0);
+        else showToast('This playlist is empty');
+        if (intent.shuffle) setShuffle(true);
+        return;
+      }
+      case 'play_artist': {
+        openArtistByName(intent.name);
+        const tracks = await fetchTracksByArtist(intent.name, region, false).catch(() => []);
+        if (tracks.length) playTrackList(maybeShuffle(tracks, intent.shuffle), 0);
+        return;
+      }
+      case 'play_query': {
+        setSearchQuery(intent.query);
+        navigateTo('search', null);
+        const result = await searchSongs(intent.query, { region }).catch(() => ({ tracks: [] as Track[] }));
+        if (result.tracks.length) playTrackList(maybeShuffle(result.tracks, intent.shuffle), 0);
+        else showToast('No matching tracks found');
+        return;
+      }
+      case 'search':
+        setSearchQuery(intent.query); navigateTo('search', null); return;
+      case 'open':
+        if (intent.target === 'liked') openLikedCollection();
+        else if (intent.target === 'recent') openRecentCollection();
+        else if (intent.target === 'videos') openVideosForQuery(intent.query || 'trending music videos');
+        else if (intent.target === 'queue') setRightPanelMode('queue');
+        else if (intent.target === 'player') setExpandedPlayerOpen(true);
+        else navigateTo(intent.target, null);
+        if (intent.query && intent.target === 'search') setSearchQuery(intent.query);
+        return;
+      case 'control':
+        if (intent.command === 'play' || intent.command === 'toggle') handleTogglePlay();
+        else if (intent.command === 'pause' && isPlaying) handleTogglePlay();
+        else if (intent.command === 'next') advanceTrack(1, false);
+        else if (intent.command === 'previous') advanceTrack(-1, false);
+        else if (intent.command === 'shuffle_on' && !shuffle) handleToggleShuffle();
+        else if (intent.command === 'shuffle_off' && shuffle) handleToggleShuffle();
+        else if (intent.command === 'repeat_all') setRepeatMode(1);
+        else if (intent.command === 'repeat_one') setRepeatMode(2);
+        else if (intent.command === 'repeat_off') setRepeatMode(0);
+        else if (intent.command === 'radio_on' && currentTrack) handleStartAiRadio(currentTrack);
+        return;
+      case 'eq': setEqPreset(intent.preset); return;
+      case 'sleep': setSleepMinutesLeft(intent.minutes); return;
+    }
+  }, [
+    advanceTrack, currentTrack, findPlaylistByAssistantQuery, handleStartAiRadio,
+    handleTogglePlay, handleToggleShuffle, isPlaying, likedTracks, navigateTo,
+    openArtistByName, openLikedCollection, openPlaylistCollection, openRecentCollection,
+    openVideosForQuery, playTrackList, recentlyPlayed, region, searchSongs,
+    setEqPreset, setRepeatMode, setSleepMinutesLeft, setShuffle, setRightPanelMode,
+    setExpandedPlayerOpen, setSearchQuery, setWelcomeVisible, showToast, shuffle,
+    userPlaylists,
+  ]);
+
+  const executeAssistantIntentRef = useRef(executeAssistantIntent);
+  executeAssistantIntentRef.current = executeAssistantIntent;
+
+  useEffect(() => {
+    const parsePayload = (raw: string): AssistantIntent | null => {
+      try {
+        const data = JSON.parse(raw) as { url?: string; query?: string; focus?: string; artist?: string; title?: string; playlist?: string };
+        if (data.url) return parseAssistantUrl(data.url);
+        if (data.query || data.artist || data.title || data.playlist) {
+          return parseVoiceQuery(data.query || '', { focus: data.focus, artist: data.artist, title: data.title, playlist: data.playlist });
+        }
+      } catch {
+        return parseAssistantUrl(raw) || parseVoiceQuery(raw);
+      }
+      return null;
+    };
+    let lastKey = '';
+    let lastAt = 0;
+    const timers: number[] = [];
+    const run = (intent: AssistantIntent | null) => {
+      if (!intent) return;
+      const key = JSON.stringify(intent);
+      const now = Date.now();
+      if (key === lastKey && now - lastAt < 1500) return;
+      lastKey = key; lastAt = now;
+      setWelcomeVisible(false);
+      timers.push(window.setTimeout(() => { void executeAssistantIntentRef.current(intent); }, 120));
+    };
+    if (window.location.search || window.location.protocol === 'musickk:') {
+      const intent = parseAssistantUrl(window.location.href);
+      if (intent) {
+        run(intent);
+        try {
+          const clean = new URL(window.location.href);
+          ['action','play','q','query','name','target','view','feature','cmd','command','preset','minutes','mins','shuffle'].forEach((key) => clean.searchParams.delete(key));
+          if (clean.protocol !== 'musickk:') window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+        } catch { /* Ignore URL cleanup failures. */ }
+      }
+    }
+    const onIntent = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === 'string') run(parsePayload(detail));
+    };
+    window.addEventListener('musickk-assistant-intent', onIntent);
+    let mediaHandle: { remove: () => Promise<void> } | null = null;
+    void MusicKKPlayback.getPendingMediaSearch().then((request) => {
+      if (request) run(parseVoiceQuery(request.query || '', { focus: request.focus, artist: request.artist, title: request.title, playlist: request.playlist }));
+    }).catch(() => {});
+    void MusicKKPlayback.addListener('mediaPlayFromSearch', (request) => {
+      run(parseVoiceQuery(request.query || '', { focus: request.focus, artist: request.artist, title: request.title, playlist: request.playlist }));
+    }).then((handle) => { mediaHandle = handle; }).catch(() => {});
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      window.removeEventListener('musickk-assistant-intent', onIntent);
+      if (mediaHandle) void mediaHandle.remove().catch(() => {});
+    };
+  }, []);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[var(--bg-shell)] text-white">

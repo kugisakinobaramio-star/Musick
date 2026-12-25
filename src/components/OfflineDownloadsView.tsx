@@ -264,14 +264,14 @@ export function OfflineDownloadsView({
   }, [likedTracks, playlists]);
 
   const fileInput = (label: React.ReactNode, className: string) => (
-    <label className={className}>
+    <label className={`${className} focus-within:ring-2 focus-within:ring-violet-400/70`}>
       {label}
       <input
         type="file"
         accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac"
         multiple
         disabled={busy}
-        className="hidden"
+        className="sr-only"
         onChange={(event) => {
           const input = event.currentTarget;
           void importFiles(input.files).finally(() => {

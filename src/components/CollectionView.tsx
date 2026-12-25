@@ -509,7 +509,6 @@ export function CollectionView({
           <SuggestedMusic
             title="Fits this playlist"
             description="Recommendations shaped by the shared sound across this collection."
-            playlistTitle={collection.title}
             region={region}
             preferredLanguages={preferredLanguages}
             sourceTracks={sorted}

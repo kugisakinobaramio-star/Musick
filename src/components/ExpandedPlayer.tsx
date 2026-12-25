@@ -109,8 +109,10 @@ export function ExpandedPlayer({
 }: ExpandedPlayerProps) {
   const lyricListRef = useRef<HTMLDivElement | null>(null);
   const focusLyricListRef = useRef<HTMLDivElement | null>(null);
+  const deskLyricListRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const focusActiveLyricRef = useRef<HTMLButtonElement | null>(null);
+  const deskActiveLyricRef = useRef<HTMLButtonElement | null>(null);
   const headerTouchRef = useRef<{ x: number; y: number } | null>(null);
   const coverTouchRef = useRef<{ x: number; y: number } | null>(null);
   const [dismissY, setDismissY] = useState(0);
@@ -127,6 +129,8 @@ export function ExpandedPlayer({
   const [bgMode, setBgMode] = useState<'art' | 'wallpaper'>(() =>
     liveWallpaper && wallpaperStyle !== 'off' ? 'wallpaper' : 'art'
   );
+  const wallpaperEnabled = liveWallpaper && wallpaperStyle !== 'off';
+  const showWallpaper = bgMode === 'wallpaper' && wallpaperEnabled;
 
   const safeDuration = duration > 0 ? duration : track?.duration || 200;
   const progressPct = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
@@ -152,6 +156,9 @@ export function ExpandedPlayer({
     }
     if (stageTab === 'lyrics' && focusActiveLyricRef.current && focusLyricListRef.current) {
       focusActiveLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (stageTab !== 'video' && deskActiveLyricRef.current && deskLyricListRef.current) {
+      deskActiveLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [open, activeIndex, track?.id, lyricsExpandedMobile, stageTab]);
 
@@ -297,10 +304,10 @@ export function ExpandedPlayer({
           src={track.image}
           alt=""
           className={`h-[64dvh] w-full scale-105 object-cover object-center transition-opacity duration-500 lg:h-full lg:blur-2xl ${
-            bgMode === 'wallpaper' ? 'opacity-20 lg:opacity-15' : 'opacity-85 lg:opacity-30'
+            showWallpaper ? 'opacity-20 lg:opacity-15' : 'opacity-85 lg:opacity-30'
           }`}
         />
-        {bgMode === 'wallpaper' && (
+        {showWallpaper && (
           <div className="absolute inset-0">
             <LiveWallpaper
               surface="hero"
@@ -312,7 +319,7 @@ export function ExpandedPlayer({
         {/* Cinematic fade to pure surface shell halfway down on mobile */}
         <div
           className={`absolute -inset-px ${
-            bgMode === 'wallpaper'
+            showWallpaper
               ? 'bg-gradient-to-b from-[var(--bg-shell)]/35 via-[#05030a]/45 via-48% to-[var(--bg-shell)] to-68% lg:from-[#080512]/55 lg:via-[var(--bg-shell)]/70 lg:to-[var(--bg-shell)]'
               : 'bg-gradient-to-b from-[var(--bg-shell)]/45 via-[#05030a]/60 via-45% to-[var(--bg-shell)] to-62% lg:from-[#120926]/70 lg:via-[#080512]/88 lg:to-[var(--bg-shell)]'
           }`}
@@ -355,18 +362,18 @@ export function ExpandedPlayer({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {liveWallpaper && wallpaperStyle !== 'off' && (
+            {wallpaperEnabled && (
               <button
                 type="button"
                 onClick={() => setBgMode((m) => (m === 'wallpaper' ? 'art' : 'wallpaper'))}
-                aria-label={bgMode === 'wallpaper' ? 'Switch to cover art backdrop' : 'Switch to live wallpaper backdrop'}
+                aria-label={showWallpaper ? 'Switch to cover art backdrop' : 'Switch to live wallpaper backdrop'}
                 className={`rounded-full border px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition ${
-                  bgMode === 'wallpaper'
+                  showWallpaper
                     ? 'border-violet-300/40 bg-[#8B5CF6]/35 text-white'
                     : 'border-white/15 bg-black/40 text-zinc-200 hover:bg-white/15'
                 }`}
               >
-                {bgMode === 'wallpaper' ? 'Live' : 'Art'}
+                {showWallpaper ? 'Live' : 'Art'}
               </button>
             )}
             <button
@@ -934,20 +941,21 @@ export function ExpandedPlayer({
                   Lyrics unavailable for this recording.
                 </div>
               ) : (
-                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-2">
+                <div ref={deskLyricListRef} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-2">
                   {lyrics.map((line, idx) => {
                     const isActive = idx === activeIndex;
                     return (
                       <button
                         key={`desk-${idx}-${line.time}`}
+                        ref={isActive ? deskActiveLyricRef : null}
                         type="button"
                         onClick={() => onSeek(line.time)}
-                        className={`block w-full rounded-lg px-2 py-1 text-left text-xl font-bold leading-snug transition-colors hover:bg-white/[0.05] ${
+                        className={`block w-full rounded-xl px-3 py-1.5 text-left text-xl font-bold leading-snug transition-all duration-200 hover:bg-white/[0.05] ${
                           isActive
-                            ? 'text-[#A78BFA]'
+                            ? 'bg-[#8B5CF6]/15 text-[#DDD6FE] ring-1 ring-violet-400/25'
                             : idx < activeIndex
-                              ? 'text-zinc-500'
-                              : 'text-zinc-300'
+                              ? 'text-zinc-500 hover:text-zinc-300'
+                              : 'text-zinc-300 hover:text-white'
                         }`}
                       >
                         {line.text}

@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Music2, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   combinePreferences,
   MUSIC_GENRES,
@@ -28,6 +28,14 @@ export function WelcomeExperience({
   const [stage, setStage] = useState<'intro' | 'taste'>('intro');
   const [selectedGenres, setSelectedGenres] = useState<GenreId[]>(initialPart.genres);
   const [selectedMoods, setSelectedMoods] = useState<MoodId[]>(initialPart.moods);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onComplete(initialMoods);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [initialMoods, onComplete]);
 
   const toggleGenre = (genre: GenreId) => {
     setSelectedGenres((current) =>
@@ -93,7 +101,7 @@ export function WelcomeExperience({
           <h1 className="text-5xl font-black tracking-[-0.07em] drop-shadow sm:text-6xl">
             MusicKK<span className="text-[#A78BFA]">.</span>
           </h1>
-          <p className="mt-4 max-w-xs text-sm leading-6 text-zinc-200 drop-shadow">
+          <p className="mt-4 max-w-md text-balance text-sm leading-6 text-zinc-200 drop-shadow">
             One place for the music you love, wherever you find it.
           </p>
           <div className="mt-8 flex w-full max-w-xs flex-col gap-2.5">

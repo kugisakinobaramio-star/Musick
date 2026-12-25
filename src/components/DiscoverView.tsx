@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { curateAIRecommendations } from '../ai';
 import type { MusicLanguage, MusicRegion, Track } from '../types/music';
 import { fetchAiDiscover, filterTracksWithAi } from '../utils/aiApi';
+import { CACHE_CLEARED_EVENT } from '../utils/appReset';
 import { dedupeCanonicalTracks, extractPrimaryArtistName } from '../utils/artistProfile';
 import {
   applyAiTrackClassifications,
@@ -92,6 +93,8 @@ const AI_VIBES = [
   'Acoustic Evening',
 ];
 
+const autoDiscoverCache = new Map<string, { title: string; subtitle: string; tracks: Track[] }>();
+
 export function DiscoverView({
   tracks,
   globalTracks,
@@ -135,6 +138,17 @@ export function DiscoverView({
   );
   const attemptedFilterKeysRef = useRef<Set<string>>(new Set());
 
+  useEffect(() => {
+    const onCacheCleared = () => {
+      setAiMetaCache({});
+      setLiveExtraTracks([]);
+      autoDiscoverCache.clear();
+      attemptedFilterKeysRef.current.clear();
+    };
+    window.addEventListener(CACHE_CLEARED_EVENT, onCacheCleared);
+    return () => window.removeEventListener(CACHE_CLEARED_EVENT, onCacheCleared);
+  }, []);
+
   // AI Vibe Mix state (preserved cleanly on For You)
   const [aiExpanded, setAiExpanded] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
@@ -163,35 +177,97 @@ export function DiscoverView({
     setMood('All');
   };
 
-  const runAiDiscover = async (customPrompt?: string, customMood?: string) => {
-    const prompt = (customPrompt ?? aiPrompt).trim();
-    if (!prompt && !customMood) return;
-    setAiLoading(true);
-    setAiError('');
-    try {
-      const res = await fetchAiDiscover({
-        prompt,
-        mood: customMood,
-        region,
-        languages: preferredLanguages,
-        favoriteArtists,
-        likedSample: likedTracks,
-        recentSample: recentlyPlayed,
-      });
-      setAiMix({
-        ...res,
-        tracks: res.tracks.filter((t) => {
-          if (hiddenTrackIds?.has(t.id)) return false;
-          return strictJunkFilter ? !isJunkTrack(t) : true;
-        }),
-      });
-      setAiExpanded(true);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Vibe Mix is unavailable right now.');
-    } finally {
-      setAiLoading(false);
+  const autoDiscoverKey = useMemo(
+    () =>
+      `${region}::${preferredLanguages.slice(0, 4).join(',')}::${favoriteArtists
+        .slice(0, 4)
+        .join(',')
+        .toLowerCase()}`,
+    [region, preferredLanguages, favoriteArtists]
+  );
+
+  const runAiDiscover = useCallback(
+    async (
+      customPrompt?: string,
+      customMood?: string,
+      options?: { refresh?: boolean; silent?: boolean; cacheKey?: string }
+    ) => {
+      const prompt = (customPrompt ?? aiPrompt).trim();
+      if (!prompt && !customMood && !options?.silent) return;
+      if (!options?.refresh && options?.cacheKey) {
+        const cached = autoDiscoverCache.get(options.cacheKey);
+        if (cached && cached.tracks.length > 0) {
+          setAiMix(cached);
+          return;
+        }
+      }
+      setAiLoading(true);
+      if (!options?.silent) setAiError('');
+      try {
+        const res = await fetchAiDiscover({
+          prompt: prompt || undefined,
+          mood: customMood,
+          region,
+          languages: preferredLanguages,
+          favoriteArtists,
+          likedSample: likedTracks,
+          recentSample: recentlyPlayed,
+          refresh: options?.refresh,
+          silent: Boolean(options?.silent),
+        });
+        const filtered = {
+          ...res,
+          tracks: res.tracks.filter((t) => {
+            if (hiddenTrackIds?.has(t.id)) return false;
+            return strictJunkFilter ? !isJunkTrack(t) : true;
+          }),
+        };
+        if (filtered.tracks.length > 0) {
+          if (options?.cacheKey) {
+            autoDiscoverCache.set(options.cacheKey, filtered);
+          }
+          setAiMix(filtered);
+          if (!options?.silent) setAiExpanded(true);
+        }
+      } catch (err) {
+        if (!options?.silent) {
+          setAiError(err instanceof Error ? err.message : 'Vibe Mix is unavailable right now.');
+        }
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [
+      aiPrompt,
+      region,
+      preferredLanguages,
+      favoriteArtists,
+      likedTracks,
+      recentlyPlayed,
+      hiddenTrackIds,
+      strictJunkFilter,
+    ]
+  );
+
+  const autoAttemptedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (tab !== 'for-you' || activeFilterCount > 0 || aiMix || aiLoading) return;
+    const cached = autoDiscoverCache.get(autoDiscoverKey);
+    if (cached && cached.tracks.length > 0) {
+      setAiMix(cached);
+      return;
     }
-  };
+    if (autoAttemptedRef.current.has(autoDiscoverKey)) return;
+    autoAttemptedRef.current.add(autoDiscoverKey);
+    const timer = window.setTimeout(() => {
+      void runAiDiscover(
+        'Personalized fresh mix matching my languages, favorite artists, and listening history',
+        undefined,
+        { silent: true, cacheKey: autoDiscoverKey }
+      );
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [tab, activeFilterCount, aiMix, aiLoading, autoDiscoverKey, runAiDiscover]);
 
   const runLiveFilterSearch = useCallback(async () => {
     const keywordQueries: string[] = [];
@@ -239,6 +315,7 @@ export function DiscoverView({
             favoriteArtists,
             preferredLanguages,
             recentSample: recentlyPlayed,
+            requireRelevance: genre !== 'All' || mood !== 'All',
           });
           if (aiRes.results.length > 0) {
             const byId = new Map(clean.map((t) => [t.id, t]));
@@ -265,6 +342,11 @@ export function DiscoverView({
             clean = applyAiTrackClassifications(clean, byTrackId, {
               dropJunk: strictJunkFilter,
             });
+            if (genre !== 'All' || mood !== 'All') {
+              clean = [...clean].sort(
+                (a, b) => (byTrackId[b.id]?.relevance ?? 50) - (byTrackId[a.id]?.relevance ?? 50)
+              );
+            }
           }
         } catch {
           // Keep metadata-verified tracks when AI route is busy.
@@ -513,6 +595,22 @@ export function DiscoverView({
               </span>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() =>
+                  void runAiDiscover(
+                    aiPrompt.trim() ||
+                      'Personalized fresh mix matching my languages, favorite artists, and listening history',
+                    undefined,
+                    { refresh: true, cacheKey: aiPrompt.trim() ? undefined : autoDiscoverKey }
+                  )
+                }
+                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-zinc-300 hover:text-white disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${aiLoading ? 'animate-spin' : ''}`} />
+                {aiLoading ? 'Curating…' : 'Refresh'}
+              </button>
               {aiMix && (
                 <button
                   type="button"
@@ -532,7 +630,7 @@ export function DiscoverView({
             </div>
           </div>
 
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap">
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto pl-1 pr-8 [mask-image:linear-gradient(to_right,black_82%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:px-1 sm:[mask-image:none]">
             {AI_VIBES.map((vibe) => (
               <button
                 key={vibe}
@@ -601,7 +699,7 @@ export function DiscoverView({
         {/* Language Row */}
         <div className="flex items-start gap-2">
           <span className="w-16 shrink-0 pt-2 text-xs font-semibold text-zinc-400">Language</span>
-          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-8 [mask-image:linear-gradient(to_right,black_80%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pr-0 sm:[mask-image:none]">
             {(['All', ...orderedLanguages] as const).map((item) => {
               const active = language === item;
               return (
@@ -628,7 +726,7 @@ export function DiscoverView({
           <>
             <div className="flex items-start gap-2">
               <span className="w-16 shrink-0 pt-2 text-xs font-semibold text-zinc-400">Genre</span>
-              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-8 [mask-image:linear-gradient(to_right,black_80%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pr-0 sm:[mask-image:none]">
                 <button
                   type="button"
                   aria-pressed={genre === 'All'}
@@ -669,7 +767,7 @@ export function DiscoverView({
 
             <div className="flex items-start gap-2">
               <span className="w-16 shrink-0 pt-2 text-xs font-semibold text-zinc-400">Mood</span>
-              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-8 [mask-image:linear-gradient(to_right,black_80%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pr-0 sm:[mask-image:none]">
                 <button
                   type="button"
                   aria-pressed={mood === 'All'}

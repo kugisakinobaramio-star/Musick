@@ -10,6 +10,7 @@ import {
   Play,
   Search,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { EqPreset, MusicLanguage, MusicRegion, Track, ViewName } from '../types/music';
@@ -213,7 +214,19 @@ export function Header({
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent text-xs font-medium text-white placeholder-zinc-400 focus:outline-none sm:text-sm"
           />
-          {!searchQuery && (
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => {
+                onQuickSearchChange('');
+                searchInputRef.current?.focus();
+              }}
+              aria-label="Clear search"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : (
             <kbd
               aria-hidden="true"
               className="hidden shrink-0 rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-400 lg:inline-flex"
@@ -414,32 +427,38 @@ export function Header({
             >
               <div className="mb-2 text-xs font-bold text-white">Fresh Picks With Lyrics</div>
               <div className="space-y-1.5">
-                {recentDrops.slice(0, 3).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      onPlayTrack(t);
-                      setOpenMenu('none');
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-white/[0.06]"
-                  >
-                    <CoverImage
-                      src={t.image}
-                      alt={formatTrackTitle(t.name, t.artist, t.albumName)}
-                      className="h-9 w-9 shrink-0 rounded-lg object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-semibold text-white" title={t.name}>
-                        {formatTrackTitle(t.name, t.artist, t.albumName)}
+                {recentDrops.length === 0 ? (
+                  <p className="rounded-xl bg-white/[0.03] px-3 py-4 text-center text-xs text-zinc-400">
+                    Fresh picks will appear here once tracks load.
+                  </p>
+                ) : (
+                  recentDrops.slice(0, 3).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        onPlayTrack(t);
+                        setOpenMenu('none');
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left hover:bg-white/[0.06]"
+                    >
+                      <CoverImage
+                        src={t.image}
+                        alt={formatTrackTitle(t.name, t.artist, t.albumName)}
+                        className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-semibold text-white" title={t.name}>
+                          {formatTrackTitle(t.name, t.artist, t.albumName)}
+                        </div>
+                        <div className="truncate text-[11px] text-zinc-400" title={t.artist}>
+                          {formatTrackArtist(t.artist)}
+                        </div>
                       </div>
-                      <div className="truncate text-[11px] text-zinc-400" title={t.artist}>
-                        {formatTrackArtist(t.artist)}
-                      </div>
-                    </div>
-                    <Play className="h-3.5 w-3.5 text-[#A78BFA]" />
-                  </button>
-                ))}
+                      <Play className="h-3.5 w-3.5 text-[#A78BFA]" />
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           )}

@@ -24,10 +24,10 @@ drawable = res / "drawable"
 drawable.mkdir(parents=True, exist_ok=True)
 (drawable / "ic_musick_foreground.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
-<path android:fillColor="#C4B5FD" android:pathData="M43,22c0,-3 2,-5 5,-5h6v56c0,16 -11,28 -27,28C14,101 6,94 6,83c0,-13 11,-22 25,-22 4,0 9,1 12,3z
-M64,24h11v80h-11z
-M73,60l28,-35h15L84,66z
-M78,62l38,42h-15L70,72z"/>
+<path android:strokeColor="#C4B5FD" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M43,30c18,-12 37,-8 49,4v12c-14,-9 -31,-10 -49,0"/>
+<path android:strokeColor="#C4B5FD" android:strokeWidth="10" android:strokeLineCap="round" android:pathData="M43,29v51"/>
+<path android:fillColor="#C4B5FD" android:pathData="M58,88c0,9 -8,16 -18,16S22,97 22,88s8,-16 18,-16 18,7 18,16z"/>
+<path android:strokeColor="#C4B5FD" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M69,35v60M70,64l31,-26M70,64l31,30"/>
 </vector>
 """, encoding="utf-8")
 (drawable / "ic_musick_background.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
@@ -49,10 +49,10 @@ fallback.mkdir(parents=True, exist_ok=True)
 (fallback / "ic_launcher.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
 <path android:fillColor="#0B0714" android:pathData="M0,0h128v128H0z"/>
-<path android:fillColor="#C4B5FD" android:pathData="M43,22c0,-3 2,-5 5,-5h6v56c0,16 -11,28 -27,28C14,101 6,94 6,83c0,-13 11,-22 25,-22 4,0 9,1 12,3z
-M64,24h11v80h-11z
-M73,60l28,-35h15L84,66z
-M78,62l38,42h-15L70,72z"/>
+<path android:strokeColor="#C4B5FD" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M43,30c18,-12 37,-8 49,4v12c-14,-9 -31,-10 -49,0"/>
+<path android:strokeColor="#C4B5FD" android:strokeWidth="10" android:strokeLineCap="round" android:pathData="M43,29v51"/>
+<path android:fillColor="#C4B5FD" android:pathData="M58,88c0,9 -8,16 -18,16S22,97 22,88s8,-16 18,-16 18,7 18,16z"/>
+<path android:strokeColor="#C4B5FD" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M69,35v60M70,64l31,-26M70,64l31,30"/>
 </vector>
 """, encoding="utf-8")
 (fallback / "ic_launcher_round.xml").write_text((fallback / "ic_launcher.xml").read_text(encoding="utf-8"), encoding="utf-8")

@@ -55,7 +55,7 @@ export function CoverImage({
           setImgSrc(fallbackSrc);
         }
       }}
-      className={`bg-[#1f1f24] ${className}`}
+      className={`bg-[#160f28] ${className}`}
     />
   );
 }

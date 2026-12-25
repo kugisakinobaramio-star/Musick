@@ -20,7 +20,7 @@ for path in required:
 
 colors = ET.parse(res / "values" / "colors.xml").getroot()
 color = colors.find("./color[@name='musick_splash_background']")
-if color is None or (color.text or "").strip().lower() != "#050706":
+if color is None or (color.text or "").strip().lower() != "#0B0714":
     sys.exit("MusicKK splash background color is missing or incorrect")
 
 styles = ET.parse(res / "values" / "styles.xml").getroot()

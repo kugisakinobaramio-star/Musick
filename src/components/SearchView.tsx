@@ -25,6 +25,7 @@ import type {
   VideoResult,
 } from '../types/music';
 import { fetchAiSearch, filterTracksWithAi } from '../utils/aiApi';
+import { CACHE_CLEARED_EVENT, type CacheClearedEventDetail } from '../utils/appReset';
 import {
   areArtistNamesEquivalent,
   dedupeCanonicalTracks,
@@ -143,7 +144,7 @@ function loadRecentSearches(): string[] {
   } catch {
     // Ignore storage read errors.
   }
-  return ['anime', 'lofi', 'arijit', 'midnight'];
+  return [];
 }
 
 function saveRecentSearches(items: string[]) {
@@ -229,6 +230,19 @@ export function SearchView({
     [followedArtists]
   );
 
+  useEffect(() => {
+    const onCacheCleared = (event: Event) => {
+      const detail = (event as CustomEvent<CacheClearedEventDetail | undefined>).detail;
+      setAiMetaCache({});
+      aiMetaCacheRef.current = {};
+      if (!detail || detail.includeRecentSearches !== false) {
+        setRecentSearches([]);
+      }
+    };
+    window.addEventListener(CACHE_CLEARED_EVENT, onCacheCleared);
+    return () => window.removeEventListener(CACHE_CLEARED_EVENT, onCacheCleared);
+  }, []);
+
   const pushRecentSearch = (term: string) => {
     const clean = term.trim();
     if (clean.length < 2) return;
@@ -310,13 +324,23 @@ export function SearchView({
             ]);
             if (seq !== seqRef.current) return;
 
+            const exactCandidate = artistRes.artists.find(
+              (a) => areArtistNamesEquivalent(a.name, rawQuery) && !a.id.startsWith('mb-art:')
+            );
+            const exactFanMatch = exactCandidate?.subtitle?.match(/^(\d+(?:\.\d+)?)\s*([KM])?\s*fans/i);
+            const exactFans = exactFanMatch
+              ? Number(exactFanMatch[1]) *
+                (exactFanMatch[2]?.toUpperCase() === 'M'
+                  ? 1_000_000
+                  : exactFanMatch[2]?.toUpperCase() === 'K'
+                    ? 1_000
+                    : 1)
+              : null;
+            const topNonMbArtist = artistRes.artists.find((a) => !a.id.startsWith('mb-art:')) || null;
             const exactArtistHit =
-              artistRes.artists.find(
-                (a) => areArtistNamesEquivalent(a.name, rawQuery) && !a.id.startsWith('mb-art:')
-              ) ||
-              (artistRes.artists[0] && areArtistNamesEquivalent(artistRes.artists[0].name, rawQuery)
-                ? artistRes.artists[0]
-                : null);
+              exactCandidate && (exactCandidate === topNonMbArtist || (exactFans !== null && exactFans >= 10_000))
+                ? exactCandidate
+                : topNonMbArtist || exactCandidate || null;
 
             const equivalentArtistIds = artistRes.artists
               .filter(
@@ -383,19 +407,13 @@ export function SearchView({
             setLoadingMoreSongs(false);
             setLoadMoreError('');
 
-            // Gemini verification when filtering by language or when artist query lacks a verified match
-            const uncachedForAi = cleanedInitial.filter(
-              (t) => !aiMetaCacheRef.current[buildTrackMetaCacheKey(t)]
-            );
-            const needsAiVerification =
-              rawQuery &&
-              uncachedForAi.length > 0 &&
-              (languageFilter !== 'All' || (preferArtistMode && partitioned.primary.length < 3));
-            if (needsAiVerification) {
+            // Always run Gemini relevance & artist-intent verification on non-empty song searches
+            if (rawQuery && cleanedInitial.length > 0) {
               filterTracksWithAi({
-                tracks: uncachedForAi.slice(0, 32),
+                tracks: cleanedInitial.slice(0, 28),
                 targetArtist: preferArtistMode ? artistTargetName : undefined,
                 targetLanguage: languageFilter !== 'All' ? languageFilter : undefined,
+                requireRelevance: true,
               })
                 .then((aiRes) => {
                   if (seq !== seqRef.current || !aiRes.results.length) return;
@@ -429,23 +447,54 @@ export function SearchView({
                     languageFilter !== 'All'
                       ? normalizeDiscoverLanguage(languageFilter) || languageFilter
                       : null;
-                  const finalList = targetLang
+                  const filteredByLang = targetLang
                     ? verified.filter(
                         (t) =>
                           (normalizeDiscoverLanguage(t.language) || t.language) === targetLang
                       )
                     : verified;
 
-                  if (finalList.length >= 2 || languageFilter !== 'All') {
-                    const nextPartition = partitionArtistResults(finalList);
+                  const reranked = aiRes.fallback
+                    ? filteredByLang
+                    : [...filteredByLang].sort((a, b) => {
+                        if (preferArtistMode) {
+                          const aMatch = aiMap[a.id]?.artistMatch ? 1 : 0;
+                          const bMatch = aiMap[b.id]?.artistMatch ? 1 : 0;
+                          if (aMatch !== bMatch) return bMatch - aMatch;
+                        }
+                        const aRel = aiMap[a.id]?.relevance ?? 50;
+                        const bRel = aiMap[b.id]?.relevance ?? 50;
+                        return bRel - aRel;
+                      });
+
+                  if (reranked.length >= 2 || languageFilter !== 'All') {
+                    const nextPartition = partitionArtistResults(reranked);
                     setSongs(nextPartition.primary);
-                    if (nextPartition.homonyms.length > 0 || finalList.length === 0) {
+                    if (nextPartition.homonyms.length > 0 || reranked.length === 0) {
                       setHomonymTracks(nextPartition.homonyms);
                     }
                   }
                 })
                 .catch(() => {
-                  // Deterministic artist ranking remains active if Gemini AI call fails.
+                  // Deterministic ranking remains active if Gemini AI call fails.
+                });
+            }
+
+            // Auto-enrich descriptive multi-word searches when regular catalog lookup is sparse
+            if (wordCount >= 4 && partitioned.primary.length < 4 && !aiMode) {
+              fetchAiSearch({ query: rawQuery, region, language: languageFilter, silent: true })
+                .then((aiRes) => {
+                  if (seq !== seqRef.current || !aiRes.tracks.length) return;
+                  setSongs((prev) => dedupeCanonicalTracks([...prev, ...aiRes.tracks]));
+                  if (!aiInterpretation && aiRes.interpretation) {
+                    setAiInterpretation(aiRes.interpretation);
+                  }
+                  if (aiRes.vibeTags?.length) {
+                    setAiVibeTags(aiRes.vibeTags);
+                  }
+                })
+                .catch(() => {
+                  // Keep normal results silently if AI search enrichment fails.
                 });
             }
           } else if (activeTab === 'albums') {
@@ -505,6 +554,7 @@ export function SearchView({
         languageFilter,
         includeCatalogue,
         page: nextPage,
+        knownArtistNames,
       });
       if (requestSeq !== seqRef.current) return;
 
@@ -1134,7 +1184,7 @@ export function SearchView({
                         alt={album.name}
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       />
-                      <span className="musickk-glow-btn absolute bottom-2.5 right-2.5 grid h-10 w-10 place-items-center rounded-full opacity-0 transition-opacity group-hover:opacity-100">
+                      <span className="musickk-glow-btn absolute bottom-2.5 right-2.5 grid h-10 w-10 place-items-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                         <Play className="h-4 w-4 fill-current pl-0.5" />
                       </span>
                     </div>
@@ -1164,7 +1214,7 @@ export function SearchView({
                         alt={pl.name}
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       />
-                      <span className="musickk-glow-btn absolute bottom-2.5 right-2.5 grid h-10 w-10 place-items-center rounded-full opacity-0 transition-opacity group-hover:opacity-100">
+                      <span className="musickk-glow-btn absolute bottom-2.5 right-2.5 grid h-10 w-10 place-items-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                         <Play className="h-4 w-4 fill-current pl-0.5" />
                       </span>
                     </div>

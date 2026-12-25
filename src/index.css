@@ -394,3 +394,74 @@ html[data-accent] .harmonia-track-row[data-current='true'] {
   border-color: rgba(var(--accent-rgb), 0.28);
   background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.16), rgba(255, 255, 255, 0.03));
 }
+
+
+/* Device-fit and touch accessibility refinements */
+@media (max-width: 479px) {
+  .harmonia-header {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .harmonia-main-panel {
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .harmonia-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .harmonia-track-row {
+    min-height: 56px;
+  }
+
+  .harmonia-player-shell {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .harmonia-music-card,
+  .harmonia-quick-pick {
+    min-width: 0;
+  }
+}
+
+@media (min-width: 480px) and (max-width: 900px) {
+  .harmonia-main-panel {
+    padding-left: clamp(16px, 3vw, 28px);
+    padding-right: clamp(16px, 3vw, 28px);
+  }
+
+  .harmonia-sidebar {
+    max-width: min(82vw, 320px);
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .harmonia-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .harmonia-track-row button,
+  .harmonia-header button {
+    touch-action: manipulation;
+  }
+
+  .harmonia-music-card:hover,
+  .harmonia-quick-pick:hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .harmonia-track-row,
+  .harmonia-icon-button,
+  .harmonia-music-card,
+  .harmonia-quick-pick {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

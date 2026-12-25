@@ -99,6 +99,55 @@ test('scoreSearchCandidateSmart ranks actual artist songs above title homonyms f
   );
   assert.equal(rankedFuture[0].id, 'f1');
   assert.equal(rankedFuture[2].id, 'h1');
+
+  const availabilityCandidates = [
+    makeTrack({
+      id: 'p1',
+      name: 'Khairiyat',
+      artist: 'Arijit Singh',
+      sourceAvailability: 'preview',
+      playCount: 5_000_000,
+    }),
+    makeTrack({
+      id: 'full1',
+      name: 'Tum Hi Ho',
+      artist: 'Arijit Singh, Mithoon',
+      sourceAvailability: 'full',
+      streamUrls: { '320kbps': 'https://example.com/audio.m4a' },
+      playCount: 500_000,
+    }),
+  ];
+  const rankedAvail = [...availabilityCandidates].sort(
+    (a, b) =>
+      scoreSearchCandidateSmart(b, 'Arijit Singh', { preferArtistMatch: true }) -
+      scoreSearchCandidateSmart(a, 'Arijit Singh', { preferArtistMatch: true })
+  );
+  assert.equal(rankedAvail[0].id, 'full1');
+
+  const partialArijitCandidates = [
+    makeTrack({
+      id: 'hom1',
+      name: 'Arijit Ka Galaa',
+      artist: 'Sharang Waks',
+      sourceAvailability: 'full',
+      streamUrls: { '320kbps': 'https://example.com/1.mp3' },
+      playCount: 681,
+    }),
+    makeTrack({
+      id: 'hit1',
+      name: 'Tum Hi Ho',
+      artist: 'Arijit Singh, Mithoon',
+      sourceAvailability: 'full',
+      streamUrls: { '320kbps': 'https://example.com/2.mp3' },
+      playCount: 377_800_000,
+    }),
+  ];
+  const rankedArijit = [...partialArijitCandidates].sort(
+    (a, b) =>
+      scoreSearchCandidateSmart(b, 'arijit', { preferArtistMatch: false }) -
+      scoreSearchCandidateSmart(a, 'arijit', { preferArtistMatch: false })
+  );
+  assert.equal(rankedArijit[0].id, 'hit1');
 });
 
 test('filterTracksStrictlyByArtist removes unrelated homonym tracks', () => {

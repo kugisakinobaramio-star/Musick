@@ -182,8 +182,8 @@ export const HomeView = memo(function HomeView({
     if (!uniqueTracks.length) return null;
     return (
       <section className="space-y-3">
-        <div className="flex items-end justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0 flex-1 pr-2">
             <h2 className="text-[17px] font-extrabold tracking-tight text-white sm:text-xl">
               {title}
             </h2>
@@ -319,13 +319,13 @@ export const HomeView = memo(function HomeView({
             <LiveWallpaper
               surface="hero"
               className="h-full w-full"
-              objectPositionClassName="object-[62%_45%] sm:object-[68%_42%]"
+              objectPositionClassName="object-[50%_58%]"
             />
           </div>
           {/* Smooth full-bleed cinematic vignettes: eliminates ugly wallpaper cuts and seams while preserving crystal-clear readability */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-shell)]/85 via-[var(--bg-shell)]/45 to-[var(--bg-shell)]/20" />
-          <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[var(--bg-shell)] via-[var(--bg-shell)]/50 to-transparent" />
-          <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[var(--bg-shell)]/50 to-transparent sm:hidden" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-shell)]/86 via-[var(--bg-shell)]/42 to-[var(--bg-shell)]/16" />
+          <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[var(--bg-shell)] via-[var(--bg-shell)]/48 to-transparent" />
+          <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[var(--bg-shell)]/45 to-transparent sm:hidden" />
         </div>
 
         <div className="relative z-10 flex min-h-[410px] flex-col justify-between gap-6 px-4 pb-5 pt-5 sm:min-h-[420px] sm:px-7 sm:pb-7 sm:pt-7">
@@ -360,7 +360,7 @@ export const HomeView = memo(function HomeView({
 
           {/* Language pills + Glass Continue Listening card */}
           <div className="space-y-3">
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pr-6 [mask-image:linear-gradient(to_right,black_86%,transparent_100%)] [scrollbar-width:none] sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
+            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pr-10 [mask-image:linear-gradient(to_right,black_74%,transparent_100%)] [scrollbar-width:none] sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
               {(['All', ...buildOrderedLanguageFilter(preferredLanguages).slice(0, 5)] as const).map((lang) => {
                 const active = languageFilter === lang;
                 return (
@@ -391,7 +391,11 @@ export const HomeView = memo(function HomeView({
                         <span className="musickk-eq-bar h-full w-[2.5px] rounded-full bg-[#8B5CF6]" />
                       </span>
                     )}
-                    {continueIsActive && isPlaying ? 'Now Playing' : 'Continue Listening'}
+                    {continueIsActive && isPlaying
+                      ? 'Now Playing'
+                      : continueIsActive || recentlyPlayed.length > 0
+                        ? 'Continue Listening'
+                        : 'Featured Pick'}
                   </span>
                   {continueDuration > 0 && (
                     <span className="font-mono-num text-zinc-300">
@@ -582,7 +586,7 @@ export const HomeView = memo(function HomeView({
               languageFilter === 'All'
                 ? `Top picks across ${REGION_LABELS[region]}`
                 : `${languageFilter} picks across ${REGION_LABELS[region]}`,
-              regionalTracks
+              visibleRegional
             );
           }
         }

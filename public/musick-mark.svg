@@ -1,15 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="MusicKK">
   <defs>
-    <linearGradient id="wave" x1="18" y1="20" x2="110" y2="108" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#C8FFDA"/><stop offset=".52" stop-color="#72F59B"/><stop offset="1" stop-color="#19B86A"/>
+    <linearGradient id="mark" x1="18" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F5F3FF"/><stop offset=".48" stop-color="#C4B5FD"/><stop offset="1" stop-color="#7C3AED"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 72 -72 0 64 18)" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#62F58A" stop-opacity=".22"/><stop offset="1" stop-color="#62F58A" stop-opacity="0"/>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 76 -76 0 64 12)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8B5CF6" stop-opacity=".34"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="orbit" x1="10" y1="106" x2="118" y2="24" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7C3AED"/><stop offset=".5" stop-color="#E9D5FF"/><stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="34" fill="#070C09"/>
+  <rect width="128" height="128" rx="34" fill="#0B0714"/>
   <rect width="128" height="128" rx="34" fill="url(#glow)"/>
-  <rect x="1" y="1" width="126" height="126" rx="33" fill="none" stroke="#8BFFAE" stroke-opacity=".24" stroke-width="2"/>
-  <path d="M15 65h12l8-19 12 39 12-54 12 67 12-49 9 26 8-10h13" fill="none" stroke="url(#wave)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="64" cy="64" r="4" fill="#07110A"/>
+  <rect x="1" y="1" width="126" height="126" rx="33" fill="none" stroke="#C4B5FD" stroke-opacity=".32" stroke-width="2"/>
+  <path d="M43 22c0-3 2-5 5-5h6v56c0 16-11 28-27 28C14 101 6 94 6 83c0-13 11-22 25-22 4 0 9 1 12 3V22Z" fill="url(#mark)"/>
+  <path d="M64 24h11v80H64zM73 60l28-35h15L84 66zM78 62l38 42h-15L70 72z" fill="url(#mark)"/>
+  <path d="M12 102c14 15 35 21 59 18 25-3 44-17 52-37" fill="none" stroke="url(#orbit)" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M104 25c5 4 9 10 11 17" fill="none" stroke="#E9D5FF" stroke-opacity=".8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M20 38h2m-1-1v2M109 84h2m-1-1v2" stroke="#C4B5FD" stroke-width="2.5" stroke-linecap="round"/>
 </svg>

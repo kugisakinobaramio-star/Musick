@@ -228,45 +228,19 @@ function searchTextTokens(value: string): string[] {
     .filter((token) => token.length > 1 || /[^\x00-\x7f]/.test(token));
 }
 
-function editDistanceWithinOne(a: string, b: string): boolean {
-  if (a === b) return true;
-  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
-  let i = 0;
-  let j = 0;
-  let edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else { i++; j++; }
+function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
+  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) {
+    return true;
   }
-  if (i < a.length || j < b.length) edits++;
-  return edits <= 1;
-}
-
-export function areSearchTokensSimilar(a: string, b: string): boolean {
-  const left = searchTextTokens(a);
-  const right = searchTextTokens(b);
-  if (left.length !== 1 || right.length !== 1) return left.join(' ') === right.join(' ');
-  return editDistanceWithinOne(left[0], right[0]);
-}
-
-export function isRelevantSearchCandidate(track: Pick<Track, 'name' | 'artist' | 'albumName'>, query: string): boolean {
   const q = searchTextTokens(query);
-  if (!q.length) return false;
-  if (areArtistNamesEquivalent(track.artist, query) || doesTrackBelongToArtist(track, query)) return true;
-  const title = searchTextTokens(track.name);
-  const artist = searchTextTokens(track.artist);
-  const album = searchTextTokens(track.albumName);
-  const matches = (token: string, candidates: string[]) =>
-    candidates.some((candidate) => token === candidate || editDistanceWithinOne(token, candidate));
-  const titleHits = q.filter((token) => matches(token, title)).length;
-  const artistHits = q.filter((token) => matches(token, artist)).length;
-  const albumHits = q.filter((token) => matches(token, album)).length;
-  const weightedHits = titleHits + artistHits + albumHits * 0.35;
-  const requiredHits = q.length === 1 ? 1 : Math.ceil(q.length * 0.5);
-  return titleHits + artistHits >= requiredHits || weightedHits / q.length >= 0.65;
+  if (!q.length) return true;
+  const title = new Set(searchTextTokens(track.name));
+  const artist = new Set(searchTextTokens(track.artist));
+  const album = new Set(searchTextTokens(track.albumName));
+  const hits = q.filter((token) => title.has(token)).length + q.filter((token) => artist.has(token)).length + q.filter((token) => album.has(token)).length * 0.35;
+  const exactTitle = searchTextTokens(track.name).join(' ') === q.join(' ');
+  const exactArtist = searchTextTokens(track.artist).join(' ') === q.join(' ');
+  return exactTitle || exactArtist || hits / q.length >= 0.5;
 }
 
 function scoreSearchCandidate(track: Track, query: string): number {
@@ -977,13 +951,15 @@ export async function searchArtists(query: string): Promise<{
               const rawLower = item.name.normalize('NFKC').toLowerCase().trim();
               let s = 0;
               if (areArtistNamesEquivalent(item.name, query)) s += 1200;
-              else if (targetKey && key.startsWith(targetKey)) s += 550;
+              else if (targetKey && key.startsWith(targetKey)) s += 650;
               else if (q && rawLower.includes(q)) s += 260;
               else if (targetTokens.length > 0 && targetTokens.every((t) => rawLower.includes(t))) s += 180;
               if (item.id.startsWith('mb-art:')) s -= 250;
               else s += 120;
               if (item.image) s += 45;
-              if (item._fanScore > 0) s += Math.min(300, Math.log10(item._fanScore + 1) * 45);
+              if (item.isLocal) s += 750;
+              if (item._fanScore > 0) s += Math.min(480, Math.log10(item._fanScore + 1) * 65);
+              if (item._fanScore > 0 && item._fanScore < 500 && !item.isLocal) s -= 500;
               return s;
             };
             return scoreArtist(b) - scoreArtist(a);
@@ -1565,6 +1541,33 @@ const resolvedTrackCache = new Map<
 >();
 const resolvedTrackInflight = new Map<string, Promise<Track & { alternates?: string[] }>>();
 const failedResolveUntil = new Map<string, number>();
+
+export function getMusicApiMemoryCacheStats() {
+  const now = Date.now();
+  let resolvedStreams = 0;
+  for (const [id, entry] of resolvedTrackCache.entries()) {
+    if (entry.expiresAt <= now) resolvedTrackCache.delete(id);
+    else resolvedStreams += 1;
+  }
+  let failedBlocks = 0;
+  for (const [id, until] of failedResolveUntil.entries()) {
+    if (until <= now) failedResolveUntil.delete(id);
+    else failedBlocks += 1;
+  }
+  return {
+    resolvedStreams,
+    failedBlocks,
+    inflightRequests: resolvedTrackInflight.size,
+  };
+}
+
+export function clearMusicApiMemoryCaches(): number {
+  const count = resolvedTrackCache.size + failedResolveUntil.size;
+  resolvedTrackCache.clear();
+  failedResolveUntil.clear();
+  resolvedTrackInflight.clear();
+  return count;
+}
 
 export async function resolveTrackStreams(
   track: Track,

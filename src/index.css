@@ -465,3 +465,172 @@ html[data-accent] .harmonia-track-row[data-current='true'] {
     animation-duration: 0.01ms !important;
   }
 }
+
+
+/* MusicKK interaction and responsive layout system */
+:root {
+  --control-size: 48px;
+  --control-radius: 16px;
+  --surface-glass: rgba(18, 13, 31, 0.88);
+  --surface-glass-strong: rgba(10, 7, 18, 0.94);
+}
+
+html, body, #root {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+body {
+  overscroll-behavior-x: none;
+}
+
+button, [role="button"], a {
+  touch-action: manipulation;
+}
+
+button:not(:disabled), [role="button"], a {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.harmonia-icon-button {
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+  width: var(--control-size);
+  height: var(--control-size);
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(196, 181, 253, 0.12);
+  border-radius: var(--control-radius);
+  background: rgba(255, 255, 255, 0.035);
+  color: #e7e2f2;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.harmonia-icon-button svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.15;
+}
+
+.harmonia-icon-button.is-active {
+  color: var(--accent-emerald);
+  background: rgba(var(--accent-rgb), 0.17);
+  border-color: rgba(var(--accent-rgb), 0.52);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.08), 0 5px 18px rgba(var(--accent-rgb), 0.12);
+}
+
+.harmonia-icon-button:active {
+  transform: scale(0.94);
+}
+
+.harmonia-icon-button:focus-visible,
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 3px;
+}
+
+.harmonia-icon-button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translate(15px, 15px);
+  box-shadow: 0 0 9px currentColor;
+}
+
+@media (max-width: 640px) {
+  .harmonia-main-panel {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .harmonia-header {
+    min-height: 56px;
+  }
+
+  .harmonia-player-shell {
+    padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .harmonia-player-shell button,
+  .harmonia-header button {
+    min-height: 44px;
+  }
+
+  .harmonia-track-row {
+    min-height: 60px;
+  }
+
+  .harmonia-chip,
+  .harmonia-quick-pick {
+    min-height: 44px;
+  }
+
+  .harmonia-main-panel [class*="grid-cols-4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .harmonia-icon-button {
+    --control-size: 44px;
+    --control-radius: 14px;
+  }
+
+  .harmonia-player-shell .harmonia-icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Keep wallpaper visible with Vivid/Balanced/Subtle even on AMOLED surfaces. */
+html[data-wallpaper="vivid"] .live-wallpaper-video {
+  filter: saturate(1.16) contrast(1.05);
+}
+html[data-wallpaper="balanced"] .live-wallpaper-video {
+  filter: saturate(1.04) contrast(1.015);
+}
+html[data-wallpaper="subtle"] .live-wallpaper-video {
+  filter: saturate(0.88);
+}
+html[data-wallpaper="off"] .live-wallpaper-video {
+  display: none !important;
+}
+
+html[data-surface="oled"][data-wallpaper="vivid"] .harmonia-main-panel,
+html[data-surface="oled"][data-wallpaper="balanced"] .harmonia-main-panel {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.56), rgba(0, 0, 0, 0.82));
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+html[data-surface="oled"][data-wallpaper="vivid"] .harmonia-sidebar,
+html[data-surface="oled"][data-wallpaper="balanced"] .harmonia-sidebar {
+  background: rgba(0, 0, 0, 0.84);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+html[data-wallpaper="vivid"] .harmonia-header,
+html[data-wallpaper="balanced"] .harmonia-header {
+  background: var(--surface-glass);
+}
+html[data-wallpaper="vivid"] .harmonia-player-shell,
+html[data-wallpaper="balanced"] .harmonia-player-shell {
+  background: var(--surface-glass-strong);
+}
+
+@media (max-height: 700px) and (max-width: 640px) {
+  .harmonia-player-shell {
+    padding-bottom: max(2px, env(safe-area-inset-bottom, 0px));
+  }
+  .harmonia-player-shell .harmonia-icon-button {
+    --control-size: 44px;
+  }
+}

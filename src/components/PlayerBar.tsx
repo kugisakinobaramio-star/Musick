@@ -406,7 +406,7 @@ export function PlayerBar({
               type="button"
               onClick={onPrev}
               aria-label="Previous track"
-              className="grid h-8 w-8 place-items-center text-zinc-300 transition-colors hover:text-white"
+              className="harmonia-icon-button h-11 w-11 shrink-0 text-zinc-200"
             >
               <SkipBack className="h-[18px] w-[18px] fill-current" />
             </button>

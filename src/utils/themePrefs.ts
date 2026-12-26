@@ -114,6 +114,8 @@ export function applyThemePrefs(prefs: ThemePreferences): void {
   const accentDef = ACCENT_OPTIONS.find((opt) => opt.id === prefs.accent) || ACCENT_OPTIONS[0];
   root.dataset.surface = prefs.surface;
   root.dataset.accent = prefs.accent;
+  root.dataset.wallpaper = prefs.wallpaperStyle;
+  root.style.setProperty('--wallpaper-strength', prefs.wallpaperStyle === 'vivid' ? '1' : prefs.wallpaperStyle === 'balanced' ? '0.72' : prefs.wallpaperStyle === 'subtle' ? '0.42' : '0');
   root.style.setProperty('--accent-emerald', accentDef.hex);
   root.style.setProperty('--accent-hover', accentDef.hoverHex);
   root.style.setProperty('--accent-soft', accentDef.softHex);

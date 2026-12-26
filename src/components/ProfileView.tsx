@@ -468,7 +468,7 @@ export function ProfileView({
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-1.5 p-3">
+          <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
             {WALLPAPER_STYLE_OPTIONS.map((opt) => {
               const active = themePrefs.wallpaperStyle === opt.id;
               return (
@@ -477,7 +477,7 @@ export function ProfileView({
                   type="button"
                   aria-pressed={active}
                   onClick={() => updateTheme({ wallpaperStyle: opt.id })}
-                  className={`rounded-xl px-2 py-2 text-center transition ${
+                  className={`min-h-14 rounded-xl px-2.5 py-2.5 text-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${
                     active
                       ? 'musickk-glow-btn'
                       : 'bg-black/35 text-zinc-300 hover:bg-white/[0.07] hover:text-white'
@@ -511,7 +511,7 @@ export function ProfileView({
                     type="button"
                     aria-pressed={themePrefs.surface === surface}
                     onClick={() => updateTheme({ surface })}
-                    className={`rounded-lg px-3 py-1.5 transition-colors ${
+                    className={`min-h-11 min-w-[76px] rounded-lg px-3 py-2 transition-colors ${
                       themePrefs.surface === surface
                         ? 'musickk-glow-btn'
                         : 'text-zinc-400 hover:text-white'
@@ -540,7 +540,7 @@ export function ProfileView({
                       aria-label={`${opt.label} accent theme`}
                       aria-pressed={active}
                       onClick={() => updateTheme({ accent: opt.id as AccentTheme })}
-                      className={`grid h-9 w-9 place-items-center rounded-full border-2 transition-transform active:scale-90 ${
+                      className={`grid h-11 w-11 place-items-center rounded-full border-2 transition-transform active:scale-95 ${
                         active ? 'scale-105 border-white' : 'border-transparent'
                       }`}
                       style={{ backgroundColor: opt.hex }}

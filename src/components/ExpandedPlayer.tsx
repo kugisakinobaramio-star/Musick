@@ -650,9 +650,7 @@ export function ExpandedPlayer({
               onClick={onToggleShuffle}
               aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
               aria-pressed={shuffle}
-              className={`p-2 transition-colors ${
-                shuffle ? 'text-[#A78BFA]' : 'text-zinc-400 hover:text-white'
-              }`}
+              className={`harmonia-icon-button relative h-12 w-12 ${shuffle ? 'is-active text-[var(--accent-emerald)]' : 'text-zinc-300'}`}
             >
               <Shuffle className="h-5 w-5" />
             </button>
@@ -661,7 +659,7 @@ export function ExpandedPlayer({
               type="button"
               onClick={onPrev}
               aria-label="Previous track"
-              className="p-2 text-white transition-transform active:scale-90"
+              className="harmonia-icon-button h-12 w-12 text-white active:scale-95"
             >
               <SkipBack className="h-7 w-7 fill-current" />
             </button>
@@ -699,9 +697,7 @@ export function ExpandedPlayer({
                     : 'Disable repeat'
               }
               aria-pressed={repeatMode > 0}
-              className={`p-2 transition-colors ${
-                repeatMode > 0 ? 'text-[#A78BFA]' : 'text-zinc-400 hover:text-white'
-              }`}
+              className={`harmonia-icon-button relative h-12 w-12 ${repeatMode > 0 ? 'is-active text-[var(--accent-emerald)]' : 'text-zinc-300'}`}
             >
               {repeatMode === 2 ? <Repeat1 className="h-5 w-5" /> : <Repeat className="h-5 w-5" />}
             </button>

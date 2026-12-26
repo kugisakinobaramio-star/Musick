@@ -181,6 +181,11 @@ export function scoreSearchCandidateSmart(
   const isExactFullArtist = areArtistNamesEquivalent(track.artist, query);
   const isExactPrimaryArtist = Boolean(primaryCredit) && areArtistNamesEquivalent(primaryCredit, query);
   const isExactAnyCredit = rawCredits.some((credit) => areArtistNamesEquivalent(credit, query));
+  const artistPrefixMatch =
+    Boolean(qText) &&
+    q.length === 1 &&
+    (searchTokens(primaryCredit).join(' ').startsWith(`${qText} `) ||
+      rawCredits.some((credit) => searchTokens(credit).join(' ').startsWith(`${qText} `)));
   const isExactTitle = Boolean(qText) && titleText === qText;
 
   let score = 0;
@@ -192,6 +197,8 @@ export function scoreSearchCandidateSmart(
       score += 240;
     } else if (isExactAnyCredit) {
       score += 185;
+    } else if (artistPrefixMatch) {
+      score += 165;
     } else if (doesTrackBelongToArtist(track, query)) {
       score += 140;
     } else {
@@ -202,10 +209,7 @@ export function scoreSearchCandidateSmart(
       score += q.filter((token) => artist.includes(token)).length * 14;
       score += q.filter((token) => title.includes(token)).length * 6;
     }
-    if (track.sourceAvailability === 'full' || Object.values(track.streamUrls || {}).some(Boolean)) {
-      score += 18;
-    }
-    score += Math.min(18, Math.log10(Math.max(1, track.playCount || 1)) * 3.5);
+    score += Math.min(32, Math.log10(Math.max(1, track.playCount || 1)) * 4);
   } else {
     score += isExactTitle
       ? 120
@@ -216,9 +220,22 @@ export function scoreSearchCandidateSmart(
       ? 155
       : isExactAnyCredit
         ? 125
-        : q.filter((token) => artist.includes(token)).length * 16;
+        : artistPrefixMatch
+          ? 110
+          : q.filter((token) => artist.includes(token)).length * 16;
     score += q.filter((token) => album.includes(token)).length * 4;
-    score += Math.min(8, Math.log10(Math.max(1, track.playCount || 1)) * 2);
+    score += Math.min(28, Math.log10(Math.max(1, track.playCount || 1)) * 3.5);
+  }
+
+  // Strongly prefer full-length streams over 30s preview-only or metadata-only listings
+  const hasFullStream =
+    track.sourceAvailability === 'full' || Object.values(track.streamUrls || {}).some(Boolean);
+  if (hasFullStream) {
+    score += 48;
+  } else if (track.sourceAvailability === 'preview') {
+    score -= 28;
+  } else if (track.sourceAvailability === 'metadata') {
+    score -= 42;
   }
 
   const hay = `${track.name} ${track.albumName}`.toLowerCase();

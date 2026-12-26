@@ -9,10 +9,12 @@ import {
   ChevronRight,
   Cloud,
   CloudOff,
+  Copy,
   Gauge,
   Info,
   Loader2,
   Mail,
+  Mic,
   Moon,
   Palette,
   Play,
@@ -63,6 +65,19 @@ import {
   type WallpaperStyle,
 } from '../utils/themePrefs';
 import { LiveWallpaper } from './LiveWallpaper';
+import {
+  formatCacheBytes,
+  formatClearCacheSummary,
+  measureCacheSnapshot,
+  type CacheSnapshot,
+  type ClearCacheOptions,
+  type ClearCacheSummary,
+} from '../utils/appReset';
+import { getMusicApiMemoryCacheStats } from '../utils/musicApi';
+import {
+  ASSISTANT_SHORTCUT_PRESETS,
+  type AssistantIntent,
+} from '../utils/assistantLinks';
 
 type AuthTab = 'signin' | 'register' | 'reset';
 
@@ -134,8 +149,9 @@ export interface ProfileViewProps {
   onBackToProfile: () => void;
   onOpenPersonalise: () => void;
   onOpenDownloads: () => void;
-  onClearCache?: () => Promise<void> | void;
+  onClearCache?: (options?: ClearCacheOptions) => Promise<ClearCacheSummary | void> | void;
   onResetEverything?: () => Promise<void> | void;
+  onRunAssistantIntent?: (intent: AssistantIntent) => void;
 }
 
 export function ProfileView({
@@ -182,7 +198,9 @@ export function ProfileView({
   onOpenDownloads,
   onClearCache,
   onResetEverything,
+  onRunAssistantIntent,
 }: ProfileViewProps) {
+  const [copiedShortcutId, setCopiedShortcutId] = useState<string | null>(null);
   const [expandedSection, setExpandedSection] = useState<'none' | 'cloud' | 'backups' | 'reset'>('none');
   const [authTab, setAuthTab] = useState<AuthTab>('signin');
   const [email, setEmail] = useState('');
@@ -196,14 +214,53 @@ export function ProfileView({
   const [resetBusy, setResetBusy] = useState<'none' | 'cache' | 'all'>('none');
   const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
   const [batteryBusy, setBatteryBusy] = useState(false);
+  const [cacheSnapshot, setCacheSnapshot] = useState<CacheSnapshot | null>(null);
+  const [cacheMeasuring, setCacheMeasuring] = useState(false);
+  const [clearSearchHistoryOpt, setClearSearchHistoryOpt] = useState(true);
+  const [clearHiddenOpt, setClearHiddenOpt] = useState(false);
+  const [lastCacheSummary, setLastCacheSummary] = useState<string | null>(null);
   const themePrefs = useThemePrefs();
   const nativeAndroid = isNativeAndroid();
+
+  const refreshCacheStats = async () => {
+    if (typeof window === 'undefined') return;
+    setCacheMeasuring(true);
+    try {
+      const snap = await measureCacheSnapshot({
+        localStorage: window.localStorage,
+        sessionStorage: window.sessionStorage,
+        cachesObj: 'caches' in window ? window.caches : null,
+        memory: getMusicApiMemoryCacheStats(),
+      });
+      setCacheSnapshot(snap);
+    } finally {
+      setCacheMeasuring(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode === 'settings' || expandedSection === 'reset') {
+      void refreshCacheStats();
+    }
+  }, [mode, expandedSection]);
 
   const handleClearCacheClick = async () => {
     if (!onClearCache || resetBusy !== 'none') return;
     setResetBusy('cache');
+    setLastCacheSummary(null);
     try {
-      await onClearCache();
+      const summary = await onClearCache({
+        includeRecentSearches: clearSearchHistoryOpt,
+        includeHidden: clearHiddenOpt,
+        includeBrowserCaches: true,
+        includeSessionStorage: true,
+      });
+      if (summary) {
+        setLastCacheSummary(formatClearCacheSummary(summary));
+      } else {
+        setLastCacheSummary('Cache cleared and discovery refreshed.');
+      }
+      await refreshCacheStats();
     } finally {
       setResetBusy('none');
     }
@@ -755,6 +812,69 @@ export function ProfileView({
           </div>
         </section>
 
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+              Voice &amp; Assistant Commands
+            </h2>
+            <span className="text-[11px] font-semibold text-[#A78BFA]">0 AI credits</span>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-violet-300/12 bg-[#100b1d]">
+            <div className="border-b border-white/[0.06] px-4 py-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Mic className="h-4 w-4 text-[#A78BFA]" />
+                Google Assistant, Gemini &amp; Shortcuts
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                Works directly through Android App Actions, <code className="rounded bg-white/[0.07] px-1 py-0.5 text-[11px] text-zinc-200">musickk://</code> deep links, and installed app shortcuts — no Gemini API quota used.
+              </p>
+            </div>
+            <div className="divide-y divide-white/[0.06]">
+              {ASSISTANT_SHORTCUT_PRESETS.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-white">{preset.title}</div>
+                    <div className="truncate text-[11px] text-zinc-400">&ldquo;{preset.phrase}&rdquo;</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(preset.deepLink).catch(() => {});
+                        setCopiedShortcutId(preset.id);
+                        window.setTimeout(() => {
+                          setCopiedShortcutId((prev) => (prev === preset.id ? null : prev));
+                        }, 1600);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+                    >
+                      {copiedShortcutId === preset.id ? (
+                        <Check className="h-3 w-3 text-[#A78BFA]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedShortcutId === preset.id ? 'Copied' : 'Link'}
+                    </button>
+                    {onRunAssistantIntent && (
+                      <button
+                        type="button"
+                        onClick={() => onRunAssistantIntent(preset.intent)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#8B5CF6]/20 px-2.5 py-1 text-[11px] font-bold text-[#DDD6FE] transition hover:bg-[#8B5CF6]/35"
+                      >
+                        <Play className="h-3 w-3" />
+                        Run
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {(onClearCache || onResetEverything) && (
           <section>
             <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-zinc-500">
@@ -762,24 +882,127 @@ export function ProfileView({
             </h2>
             <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-violet-300/12 bg-[#100b1d]">
               {onClearCache && (
-                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <RotateCcw className="h-4 w-4 shrink-0 text-[#A78BFA]" />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white">Clear Cache &amp; Refresh</div>
-                      <div className="text-xs text-zinc-400">
-                        Wipe cached mixes, AI tags &amp; search history while keeping your library
+                <div className="space-y-3 px-4 py-3.5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-[#A78BFA]" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-white">Clear Cache &amp; Refresh</span>
+                          {cacheSnapshot && (
+                            <span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[#DDD6FE]">
+                              {cacheSnapshot.totalEntries} {cacheSnapshot.totalEntries === 1 ? 'item' : 'items'} · {formatCacheBytes(cacheSnapshot.totalBytes)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-xs text-zinc-400">
+                          Clears discovery cache, AI tags, stream cache, session &amp; album art — keeps your library &amp; offline songs
+                        </div>
                       </div>
                     </div>
+                    <div className="flex shrink-0 items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={cacheMeasuring || resetBusy !== 'none'}
+                        onClick={() => void refreshCacheStats()}
+                        aria-label="Recalculate cache size"
+                        title="Recalculate cache size"
+                        className="grid h-8 w-8 place-items-center rounded-full bg-white/[0.06] text-zinc-300 transition hover:bg-white/[0.14] hover:text-white disabled:opacity-45"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${cacheMeasuring ? 'animate-spin' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resetBusy !== 'none'}
+                        onClick={() => void handleClearCacheClick()}
+                        className="shrink-0 rounded-full bg-[#8B5CF6]/25 px-3.5 py-1.5 text-xs font-bold text-[#EDE9FE] ring-1 ring-violet-400/35 transition hover:bg-[#8B5CF6]/40 disabled:opacity-50"
+                      >
+                        {resetBusy === 'cache' ? 'Clearing…' : 'Clear Cache'}
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={resetBusy !== 'none'}
-                    onClick={() => void handleClearCacheClick()}
-                    className="shrink-0 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-50"
-                  >
-                    {resetBusy === 'cache' ? 'Clearing…' : 'Clear Cache'}
-                  </button>
+
+                  {cacheSnapshot && (() => {
+                    const discKeys = cacheSnapshot.discovery.count + cacheSnapshot.aiMeta.count;
+                    const discBytes = cacheSnapshot.discovery.bytes + cacheSnapshot.aiMeta.bytes;
+                    return (
+                      <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+                        <div className="rounded-xl border border-white/[0.05] bg-black/30 px-2.5 py-2">
+                          <div className="text-zinc-500">Discovery &amp; AI</div>
+                          <div className="mt-0.5 font-mono-num font-bold text-zinc-200">
+                            {discKeys} {discKeys === 1 ? 'key' : 'keys'} · {formatCacheBytes(discBytes)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.05] bg-black/30 px-2.5 py-2">
+                          <div className="text-zinc-500">Search History</div>
+                          <div className="mt-0.5 font-mono-num font-bold text-zinc-200">
+                            {cacheSnapshot.searchHistory.count}{' '}
+                            {cacheSnapshot.searchHistory.count === 1 ? 'item' : 'items'} ·{' '}
+                            {formatCacheBytes(cacheSnapshot.searchHistory.bytes)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.05] bg-black/30 px-2.5 py-2">
+                          <div className="text-zinc-500">Stream Memory</div>
+                          <div className="mt-0.5 font-mono-num font-bold text-zinc-200">
+                            {cacheSnapshot.memory.resolvedStreams + cacheSnapshot.memory.failedBlocks} cached
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.05] bg-black/30 px-2.5 py-2">
+                          <div className="text-zinc-500">Art &amp; Fonts</div>
+                          <div className="mt-0.5 font-mono-num font-bold text-zinc-200">
+                            {cacheSnapshot.browser.entries}{' '}
+                            {cacheSnapshot.browser.entries === 1 ? 'item' : 'items'}
+                            {cacheSnapshot.browser.bytes > 0
+                              ? ` · ${formatCacheBytes(cacheSnapshot.browser.bytes)}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-zinc-300">
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={clearSearchHistoryOpt}
+                        onChange={(e) => setClearSearchHistoryOpt(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#8B5CF6]"
+                      />
+                      <span>Clear recent search history</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={clearHiddenOpt}
+                        onChange={(e) => setClearHiddenOpt(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#8B5CF6]"
+                      />
+                      <span>
+                        Reset hidden Discover tracks
+                        {cacheSnapshot && cacheSnapshot.hiddenTracks.count > 0
+                          ? ` (${cacheSnapshot.hiddenTracks.count} hidden)`
+                          : ''}
+                      </span>
+                    </label>
+                  </div>
+
+                  {lastCacheSummary && (
+                    <div
+                      role="status"
+                      className="space-y-1 rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200"
+                    >
+                      <div className="flex items-center gap-2 font-semibold">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{lastCacheSummary}</span>
+                      </div>
+                      {lastCacheSummary.includes('fresh mixes loaded') && (
+                        <div className="pl-5 text-[10px] text-emerald-200/80">
+                          Discovery &amp; AI now reflects the freshly reloaded catalog.
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -844,11 +1067,11 @@ export function ProfileView({
         <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[var(--bg-shell)]" aria-hidden="true">
           <LiveWallpaper
             surface="hero"
-            className="h-full w-full sm:ml-auto sm:w-[58%]"
+            className="h-full w-full"
             objectPositionClassName="object-[50%_58%]"
           />
-          <div className="absolute -inset-px hidden bg-gradient-to-r from-[var(--bg-shell)] via-[var(--bg-shell)]/80 via-46% to-transparent sm:block" />
-          <div className="absolute -inset-x-px -bottom-px top-0 bg-gradient-to-t from-[var(--bg-shell)] via-[var(--bg-shell)]/25 via-42% to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-shell)]/88 via-[var(--bg-shell)]/48 to-[var(--bg-shell)]/18" />
+          <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[var(--bg-shell)] via-[var(--bg-shell)]/55 to-transparent" />
         </div>
 
         <div className="relative z-10 flex min-h-[260px] flex-col justify-between p-5 sm:min-h-[280px] sm:p-6">
@@ -1477,21 +1700,47 @@ export function ProfileView({
             {expandedSection === 'reset' && (
               <div className="space-y-3 border-t border-white/[0.06] bg-black/25 p-4">
                 {onClearCache && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-black/35 p-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white">Clear Cache &amp; Refresh</div>
-                      <div className="text-[11px] text-zinc-400">
-                        Clears mixes, AI tags &amp; search history (keeps Library)
+                  <div className="space-y-2.5 rounded-xl bg-black/35 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-white">Clear Cache &amp; Refresh</span>
+                          {cacheSnapshot && (
+                            <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[#DDD6FE]">
+                              {cacheSnapshot.totalEntries} items · {formatCacheBytes(cacheSnapshot.totalBytes)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          Discovery, AI tags, stream cache &amp; album art (keeps Library &amp; offline songs)
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={cacheMeasuring || resetBusy !== 'none'}
+                          onClick={() => void refreshCacheStats()}
+                          aria-label="Recalculate cache size"
+                          className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.06] text-zinc-300 hover:bg-white/[0.15] hover:text-white disabled:opacity-45"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${cacheMeasuring ? 'animate-spin' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resetBusy !== 'none'}
+                          onClick={() => void handleClearCacheClick()}
+                          className="shrink-0 rounded-full bg-[#8B5CF6]/25 px-3 py-1.5 text-[11px] font-bold text-[#EDE9FE] hover:bg-[#8B5CF6]/40 disabled:opacity-50"
+                        >
+                          {resetBusy === 'cache' ? 'Clearing…' : 'Clear Cache'}
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={resetBusy !== 'none'}
-                      onClick={() => void handleClearCacheClick()}
-                      className="shrink-0 rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 disabled:opacity-50"
-                    >
-                      {resetBusy === 'cache' ? 'Clearing…' : 'Clear Cache'}
-                    </button>
+                    {lastCacheSummary && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{lastCacheSummary}</span>
+                      </div>
+                    )}
                   </div>
                 )}
 

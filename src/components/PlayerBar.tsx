@@ -246,7 +246,7 @@ export function PlayerBar({
             downloading={isDownloading}
             onClick={onDownload}
             disabled={!currentTrack || currentTrack.offlineAvailable === false || currentTrack.sourceProvider === 'Jamendo'}
-            disabledReason="This provider supports online listening only"
+            disabledReason={currentTrack ? 'This provider supports online listening only' : 'Play a song to download it'}
             size="xs"
           />
 
@@ -304,7 +304,7 @@ export function PlayerBar({
       )}
 
       {/* Desktop Spotify Edge-to-Edge Now Playing Bar */}
-      <div className="hidden h-[84px] grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-2 px-3 md:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] lg:gap-3 lg:px-4 xl:grid-cols-[minmax(220px,1fr)_minmax(340px,1.45fr)_minmax(260px,1fr)]">
+      <div className="hidden h-[84px] grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-3 px-3 md:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] lg:gap-5 lg:px-4 xl:grid-cols-[minmax(220px,1fr)_minmax(340px,1.45fr)_minmax(260px,1fr)] xl:gap-6">
         {/* Left: Cover art (opens expanded view), Title, Artist, Spotify '+' / green Check */}
         <div className="flex min-w-0 items-center gap-2.5 lg:gap-3">
           <button
@@ -339,7 +339,8 @@ export function PlayerBar({
             <button
               type="button"
               onClick={onOpenExpanded}
-              className="block max-w-full truncate text-left text-sm font-bold text-white hover:underline"
+              disabled={!hasTrack}
+              className="block max-w-full truncate text-left text-sm font-bold text-white hover:underline disabled:cursor-default disabled:hover:no-underline"
             >
               {displayTitle}
             </button>
@@ -384,7 +385,7 @@ export function PlayerBar({
         </div>
 
         {/* Center: Transport + Progress Bar */}
-        <div className="flex min-w-0 flex-col items-center justify-center gap-1.5">
+        <div className="flex min-w-0 flex-col items-center justify-center gap-1.5 px-2 lg:px-4">
           <div className="flex items-center gap-2 lg:gap-3.5 xl:gap-4">
             <button
               type="button"
@@ -466,6 +467,7 @@ export function PlayerBar({
               onMouseMove={(e) => {
                 if (!hasTrack || safeDuration <= 0) return;
                 const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
                 const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
                 setHoverSeek({ pct: ratio * 100, time: ratio * safeDuration });
               }}
@@ -495,6 +497,11 @@ export function PlayerBar({
                 max={1000}
                 disabled={!hasTrack}
                 value={Math.round((progressPct / 100) * 1000)}
+                aria-valuetext={
+                  hasTrack
+                    ? `${formatTime(currentTime)} of ${formatTime(safeDuration)}`
+                    : 'No track loaded'
+                }
                 onChange={(e) => hasTrack && onSeek((Number(e.target.value) / 1000) * safeDuration)}
                 className="sp-range relative z-10 w-full disabled:cursor-default disabled:opacity-50"
               />
@@ -574,7 +581,7 @@ export function PlayerBar({
             downloading={isDownloading}
             onClick={onDownload}
             disabled={!currentTrack || currentTrack.offlineAvailable === false || currentTrack.sourceProvider === 'Jamendo'}
-            disabledReason="This provider supports online listening only"
+            disabledReason={currentTrack ? 'This provider supports online listening only' : 'Play a song to download it'}
             size="xs"
             className="mx-0.5 lg:mx-0.5"
           />
@@ -628,6 +635,7 @@ export function PlayerBar({
                 min={0}
                 max={100}
                 value={volume}
+                aria-valuetext={`${volume}%`}
                 onChange={(e) => onVolumeChange(Number(e.target.value))}
                 className="sp-range relative z-10 w-full"
               />
@@ -637,9 +645,10 @@ export function PlayerBar({
           <button
             type="button"
             onClick={onOpenExpanded}
+            disabled={!hasTrack}
             aria-label="Expand full screen player"
-            title="Full screen player"
-            className="grid h-8 w-8 shrink-0 place-items-center text-zinc-400 transition-colors hover:text-white"
+            title={hasTrack ? 'Full screen player' : 'Play a song to expand'}
+            className="grid h-8 w-8 shrink-0 place-items-center text-zinc-400 transition-colors hover:text-white disabled:cursor-default disabled:opacity-35 disabled:hover:text-zinc-400"
           >
             <Maximize2 className="h-4 w-4" />
           </button>

@@ -1,3 +1,4 @@
+import { Compass, Mic2, Search } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { LyricLine, Track } from '../types/music';
 import { formatTime, resolveActiveLyricPair } from '../utils/playerEngine';
@@ -12,6 +13,8 @@ interface LyricsViewProps {
   currentTime: number;
   duration: number;
   onSeekTo: (seconds: number) => void;
+  onOpenDiscover?: () => void;
+  onOpenSearch?: () => void;
 }
 
 export function LyricsView({
@@ -21,6 +24,8 @@ export function LyricsView({
   currentTime,
   duration,
   onSeekTo,
+  onOpenDiscover,
+  onOpenSearch,
 }: LyricsViewProps) {
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -40,9 +45,56 @@ export function LyricsView({
 
   if (!track) {
     return (
-      <div className="rounded-2xl border border-violet-300/12 bg-[#100b1d] p-8 text-center text-sm text-zinc-400">
-        Play any song to view synced lyrics.
-      </div>
+      <section
+        aria-label="Lyrics view empty state"
+        className="relative isolate flex min-h-[calc(100vh-220px)] flex-col items-center justify-center overflow-hidden rounded-3xl border border-violet-300/12 bg-[#0b0714] px-6 py-16 text-center"
+        style={{ clipPath: 'inset(0)' }}
+      >
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <LiveWallpaper
+            surface="ambient"
+            className="h-full w-full"
+            objectPositionClassName="object-[50%_58%]"
+          />
+          <div className="absolute -inset-px bg-gradient-to-b from-[#0e081f]/75 via-[#090613]/86 to-[var(--bg-shell)]" />
+        </div>
+
+        <div className="relative z-10 mx-auto flex max-w-md flex-col items-center">
+          <span className="grid h-16 w-16 place-items-center rounded-2xl border border-violet-400/25 bg-[#8B5CF6]/15 text-[#C4B5FD] shadow-[0_0_32px_rgba(139,92,246,0.22)]">
+            <Mic2 className="h-8 w-8" />
+          </span>
+          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            Synced Lyrics
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+            Play any song to follow along with live, time-synced lyrics. Tap any line to jump straight to that moment.
+          </p>
+          {(onOpenDiscover || onOpenSearch) && (
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              {onOpenDiscover && (
+                <button
+                  type="button"
+                  onClick={onOpenDiscover}
+                  className="musickk-glow-btn inline-flex min-h-10 items-center gap-2 rounded-full px-5 text-xs font-extrabold transition hover:scale-[1.02] active:scale-95"
+                >
+                  <Compass className="h-4 w-4" />
+                  Browse Discover
+                </button>
+              )}
+              {onOpenSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenSearch}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-5 text-xs font-bold text-zinc-100 transition hover:border-violet-300/40 hover:bg-white/[0.1] hover:text-white"
+                >
+                  <Search className="h-4 w-4 text-[#C4B5FD]" />
+                  Search songs
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
     );
   }
 

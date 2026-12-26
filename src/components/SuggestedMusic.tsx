@@ -1,6 +1,6 @@
 import { ListPlus, Plus, Sparkles } from 'lucide-react';
 import { useMemo } from 'react';
-import type { Track } from '../types/music';
+import type { MusicLanguage, MusicRegion, Track } from '../types/music';
 import { rankSuggestedMusic } from '../utils/suggestedMusic';
 import { formatTrackArtist, formatTrackTitle } from '../utils/trackMetadata';
 import { CoverImage } from './CoverImage';
@@ -10,6 +10,8 @@ interface SuggestedMusicProps {
   description: string;
   sourceTracks: Track[];
   candidates: Track[];
+  region?: MusicRegion;
+  preferredLanguages?: MusicLanguage[];
   onPlay: (track: Track) => void;
   onEnqueue: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;

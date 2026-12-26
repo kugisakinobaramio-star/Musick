@@ -36,6 +36,8 @@ interface RightPanelProps {
   onPlayTrack?: (track: Track) => void;
 }
 
+const trackInsightsCache = new Map<string, AiInsightsResponse>();
+
 export function RightPanel({
   mode,
   onChangeMode,
@@ -67,17 +69,20 @@ export function RightPanel({
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState('');
 
-  useEffect(() => {
-    setInsights(null);
-    setInsightsError('');
-  }, [currentTrack?.id]);
-
   const handleLoadInsights = async () => {
     if (!currentTrack) return;
+    const cacheKey = `${region}::${currentTrack.id}`;
+    const cached = trackInsightsCache.get(cacheKey);
+    if (cached) {
+      setInsights(cached);
+      setInsightsError('');
+      return;
+    }
     setInsightsLoading(true);
     setInsightsError('');
     try {
       const res = await fetchAiTrackInsights(currentTrack, region);
+      trackInsightsCache.set(cacheKey, res);
       setInsights(res);
     } catch (err) {
       setInsightsError(err instanceof Error ? err.message : 'Could not load AI insights.');
@@ -85,6 +90,42 @@ export function RightPanel({
       setInsightsLoading(false);
     }
   };
+
+  useEffect(() => {
+    setInsightsError('');
+    if (!currentTrack) {
+      setInsights(null);
+      return;
+    }
+    const cacheKey = `${region}::${currentTrack.id}`;
+    const cached = trackInsightsCache.get(cacheKey);
+    if (cached) {
+      setInsights(cached);
+      return;
+    }
+    setInsights(null);
+    if (mode !== 'nowplaying') return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setInsightsLoading(true);
+      fetchAiTrackInsights(currentTrack, region, { silent: true })
+        .then((res) => {
+          trackInsightsCache.set(cacheKey, res);
+          if (!cancelled) setInsights(res);
+        })
+        .catch(() => {
+          // Keep manual button available if automatic fetch fails transiently.
+        })
+        .finally(() => {
+          if (!cancelled) setInsightsLoading(false);
+        });
+    }, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [currentTrack?.id, mode, region]);
 
   if (mode === 'closed') return null;
 
@@ -184,7 +225,7 @@ export function RightPanel({
                   )}
                   {currentTrack.sourceProvider === 'Jamendo' && currentTrack.sourcePageUrl && (
                     <div className="mt-1 flex flex-wrap gap-x-2 text-[10px]">
-                      <a href={currentTrack.sourcePageUrl} target="_blank" rel="noreferrer" className="text-[#86dba4] underline underline-offset-2">Jamendo track</a>
+                      <a href={currentTrack.sourcePageUrl} target="_blank" rel="noreferrer" className="text-[var(--accent-soft)] underline underline-offset-2">Jamendo track</a>
                       {currentTrack.sourceLicense && (
                         <a href={currentTrack.sourceLicense} target="_blank" rel="noreferrer" className="text-zinc-500 underline underline-offset-2">Licence</a>
                       )}
@@ -509,7 +550,7 @@ export function RightPanel({
                           type="button"
                           onClick={() => onPlayIndex(idx)}
                           aria-label={`Play ${track.name}`}
-                          className="rounded p-1 text-zinc-400 hover:text-[#1DB954]"
+                          className="rounded p-1 text-zinc-400 hover:text-[var(--accent-emerald)]"
                         >
                           <Play className="h-3 w-3 fill-current" />
                         </button>

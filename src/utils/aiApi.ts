@@ -44,11 +44,13 @@ export function fetchAiSearch(params: {
   query: string;
   region: MusicRegion;
   language?: MusicLanguage | 'All';
+  silent?: boolean;
 }): Promise<AiSearchResponse> {
   return postAiJson<AiSearchResponse>('/api/ai/search', {
     query: params.query,
     region: params.region,
     language: params.language && params.language !== 'All' ? params.language : '',
+    silent: Boolean(params.silent),
   });
 }
 
@@ -60,6 +62,8 @@ export function fetchAiDiscover(params: {
   favoriteArtists?: string[];
   likedSample?: Track[];
   recentSample?: Track[];
+  refresh?: boolean;
+  silent?: boolean;
 }): Promise<AiDiscoverResponse> {
   return postAiJson<AiDiscoverResponse>('/api/ai/discover', {
     prompt: params.prompt || '',
@@ -69,6 +73,8 @@ export function fetchAiDiscover(params: {
     favoriteArtists: (params.favoriteArtists || []).slice(0, 8),
     likedSample: (params.likedSample || []).slice(0, 8).map((t) => `${t.name} - ${t.artist}`),
     recentSample: (params.recentSample || []).slice(0, 8).map((t) => `${t.name} - ${t.artist}`),
+    refresh: Boolean(params.refresh),
+    silent: Boolean(params.silent),
   });
 }
 
@@ -130,11 +136,16 @@ export function filterTracksWithAi(params: {
   });
 }
 
-export function fetchAiTrackInsights(track: Track, region: MusicRegion): Promise<AiInsightsResponse> {
+export function fetchAiTrackInsights(
+  track: Track,
+  region: MusicRegion,
+  options?: { silent?: boolean }
+): Promise<AiInsightsResponse> {
   return postAiJson<AiInsightsResponse>('/api/ai/insights', {
     title: track.name,
     artist: track.artist,
     album: track.albumName,
     region,
+    silent: Boolean(options?.silent),
   });
 }

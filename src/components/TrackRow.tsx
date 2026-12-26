@@ -53,10 +53,16 @@ export function TrackRow({
   const sourceText = track.sourceProvider
     ? sourceLabel + ' · ' + track.sourceProvider
     : sourceLabel;
+  const rawAlbum =
+    displayMeta.album && displayMeta.album !== 'Untitled Track' ? displayMeta.album : '';
+  const compactAlbum =
+    rawAlbum.length > 34 && rawAlbum.includes(' - ')
+      ? rawAlbum.split(' - ')[0].trim()
+      : rawAlbum;
   const secondaryMetaParts = [
-    displayMeta.album && displayMeta.album !== 'Untitled Track' ? displayMeta.album : '',
     track.language && track.language !== 'Other' ? track.language : '',
     playLabel ? `${playLabel} plays` : '',
+    compactAlbum,
   ].filter(Boolean);
 
   return (
@@ -106,7 +112,7 @@ export function TrackRow({
             <button
               type="button"
               onClick={() => onOpenArtistName(primaryArtist)}
-              className="max-w-[60%] shrink-0 truncate font-medium text-zinc-300 hover:text-white hover:underline focus:outline-none"
+              className="max-w-[60%] shrink-0 truncate text-left font-medium text-zinc-300 hover:text-white hover:underline focus:outline-none"
             >
               {displayMeta.artist}
             </button>
@@ -133,7 +139,7 @@ export function TrackRow({
               href={track.sourcePageUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-[#86dba4] underline underline-offset-2"
+              className="text-[var(--accent-soft)] underline underline-offset-2"
             >
               Jamendo track
             </a>

@@ -61,6 +61,15 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
+  useEffect(() => {
+    if (!showIOSGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowIOSGuide(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showIOSGuide]);
+
   if (isInstalled) return null;
 
   if (isInstallable) {
@@ -70,7 +79,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
         onClick={() => void install()}
         aria-label="Install MusicKK app"
         title="Install MusicKK for background playback & Android controls"
-        className={`inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1DB954] text-xs font-extrabold text-black transition-transform hover:scale-[1.03] active:scale-[0.98] ${
+        className={`musickk-glow-btn inline-flex h-9 items-center gap-1.5 rounded-full text-xs font-extrabold transition-transform hover:scale-[1.03] active:scale-[0.98] ${
           compact ? 'px-2.5' : 'px-3.5'
         }`}
       >
@@ -89,13 +98,21 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
           aria-label="Install MusicKK on iPhone or iPad"
           className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-[#1f1f1f] px-3 text-xs font-bold text-zinc-200 hover:bg-[#2a2a2f] hover:text-white"
         >
-          <Smartphone className="h-3.5 w-3.5 text-[#1DB954]" />
+          <Smartphone className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
           <span className={compact ? 'hidden xl:inline' : ''}>Add App</span>
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#18181b] p-5 shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Install MusicKK on iPhone or iPad"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowIOSGuide(false);
+            }}
+          >
+            <div className="w-full max-w-sm rounded-2xl border border-violet-300/15 bg-[#120d20] p-5 shadow-2xl">
               <div className="flex items-start justify-between gap-3">
                 <h3 className="text-base font-extrabold text-white">Install MusicKK on iPhone / iPad</h3>
                 <button
@@ -115,7 +132,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full rounded-full bg-[#1DB954] py-2 text-xs font-extrabold text-black hover:bg-[#1ed760]"
+                className="musickk-glow-btn mt-4 w-full rounded-full py-2 text-xs font-extrabold"
               >
                 Got it
               </button>
@@ -154,7 +171,7 @@ export function OfflineIndicator() {
   return (
     <div
       role="status"
-      className="fixed bottom-24 left-3 z-50 flex items-center gap-2 rounded-full border border-amber-400/30 bg-[#1c1608]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl backdrop-blur-sm"
+      className="fixed bottom-[calc(8rem+env(safe-area-inset-bottom,0px))] left-3 z-50 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-full border border-amber-400/30 bg-[#1c1608]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl backdrop-blur-sm md:bottom-24"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
       <span>Offline mode — downloaded tracks stay playable</span>

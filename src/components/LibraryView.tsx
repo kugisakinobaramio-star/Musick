@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { SEED_PLAYLISTS } from '../data/catalog';
 import type { ArtistTarget, CuratedPlaylist, FollowedArtist, Track } from '../types/music';
 import { extractPrimaryArtistName } from '../utils/artistProfile';
 import { isCollectionFullyDownloaded } from '../utils/offlineStore';
@@ -96,6 +97,21 @@ export function LibraryView({
             ))
       ),
     [playlists, normalizedQuery, filter]
+  );
+
+  const visibleCuratedPlaylists = useMemo(
+    () =>
+      filter !== 'playlists'
+        ? []
+        : SEED_PLAYLISTS.filter(
+            (playlist) =>
+              !normalizedQuery ||
+              matchesQuery(`${playlist.name} ${playlist.description}`, normalizedQuery) ||
+              playlist.tracks.some((track) =>
+                matchesQuery(`${track.name} ${track.artist}`, normalizedQuery)
+              )
+          ),
+    [normalizedQuery, filter]
   );
 
   const visibleFollowedArtists = useMemo(
@@ -229,11 +245,11 @@ export function LibraryView({
           )}
 
           {visiblePlaylists.length === 0 ? (
-            <div className="flex flex-col items-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] px-5 py-10 text-center">
-              <div className="grid h-12 w-12 place-items-center rounded-2xl bg-[#8B5CF6]/15 text-[#A78BFA]">
+            <div className="flex flex-col items-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] px-5 py-7 text-center">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl bg-[#8B5CF6]/15 text-[#A78BFA]">
                 <ListMusic className="h-5 w-5" />
               </div>
-              <p className="mt-3 text-sm font-bold text-white">
+              <p className="mt-2.5 text-sm font-bold text-white">
                 {query
                   ? 'No matching playlists'
                   : filter === 'imported'
@@ -243,7 +259,9 @@ export function LibraryView({
               <p className="mt-1 max-w-sm text-xs leading-5 text-zinc-500">
                 {query
                   ? 'Try another title or track name.'
-                  : 'Create a collection for your mood, favorites, or late-night rotation.'}
+                  : filter === 'imported'
+                    ? 'Paste a Spotify or YouTube Music link to import tracks.'
+                    : 'Create a collection for your mood, favorites, or late-night rotation.'}
               </p>
             </div>
           ) : (
@@ -299,6 +317,57 @@ export function LibraryView({
                 </div>
               </article>
             ))
+          )}
+
+          {visibleCuratedPlaylists.length > 0 && (
+            <div className="pt-4">
+              <h2 className="px-2 pb-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                Curated Mixes
+              </h2>
+              <div className="space-y-1">
+                {visibleCuratedPlaylists.map((playlist) => (
+                  <article
+                    key={playlist.id}
+                    className="group flex items-center gap-3.5 rounded-2xl px-2 py-2 transition-colors hover:bg-white/[0.06]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onOpenPlaylist(playlist)}
+                      aria-label={`Open playlist ${playlist.name}`}
+                      className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#151024] ring-1 ring-white/[0.08]"
+                    >
+                      <CoverImage
+                        src={playlist.image || playlist.tracks[0]?.image}
+                        alt={playlist.name}
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPlaylist(playlist)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="truncate text-[15px] font-bold text-white">
+                        {playlist.name}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-zinc-400">
+                        {playlist.tracks.length} {playlist.tracks.length === 1 ? 'song' : 'songs'} · Curated
+                      </div>
+                    </button>
+                    {playlist.tracks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onPlayList(playlist.tracks, 0)}
+                        aria-label={`Play ${playlist.name}`}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-zinc-300 transition hover:bg-[#8B5CF6] hover:text-white"
+                      >
+                        <Play className="h-4 w-4 fill-current pl-0.5" />
+                      </button>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

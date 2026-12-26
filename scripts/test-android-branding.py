@@ -20,7 +20,7 @@ for path in required:
 
 colors = ET.parse(res / "values" / "colors.xml").getroot()
 color = colors.find("./color[@name='musick_splash_background']")
-if color is None or (color.text or "").strip().lower() != "#050706":
+if color is None or (color.text or "").strip().lower() != "#0b0714":
     sys.exit("MusicKK splash background color is missing or incorrect")
 
 styles = ET.parse(res / "values" / "styles.xml").getroot()
@@ -42,6 +42,14 @@ for name, value in expected.items():
         sys.exit(f"Incorrect launch theme item: {name}")
 
 strings = ET.parse(res / "values" / "strings.xml").getroot()
+launcher = res / "drawable" / "ic_musick_foreground.xml"
+adaptive_launcher = res / "mipmap-anydpi-v26" / "ic_launcher.xml"
+if not launcher.is_file() or not adaptive_launcher.is_file():
+    sys.exit("MusicKK launcher icon resources are missing")
+launcher_text = launcher.read_text(encoding="utf-8")
+if "#C4B5FD" not in launcher_text or "M43,30" not in launcher_text:
+    sys.exit("MusicKK launcher icon does not contain the refreshed violet music mark")
+
 label = strings.find("./string[@name='app_name']")
 if label is None or (label.text or "").strip() != "MusicKK":
     sys.exit("Android launcher label must be MusicKK")

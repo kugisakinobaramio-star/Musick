@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { clearDiscoveryAndSearchCachesDetailed, clearSessionAppStorage } from '../utils/appReset';
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -23,7 +24,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   render() {
     if (this.state.hasError) {
       return (
-        <main className="grid min-h-screen place-items-center bg-[#090614] px-6 text-white">
+        <main className="grid min-h-screen place-items-center bg-[#07050d] px-6 text-white">
           <section
             role="alert"
             className="w-full max-w-md rounded-3xl border border-violet-400/20 bg-[#120b24]/90 p-7 text-center shadow-[0_0_60px_rgba(139,92,246,0.25)] backdrop-blur-xl"
@@ -49,8 +50,8 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
                 type="button"
                 onClick={() => {
                   try {
-                    localStorage.removeItem('harmonia_spotify_state_v2');
-                    localStorage.removeItem('musick_mood_setup_complete_v1');
+                    clearDiscoveryAndSearchCachesDetailed(localStorage, { includeRecentSearches: true });
+                    clearSessionAppStorage(sessionStorage);
                   } catch {
                     // Ignore storage errors
                   }
@@ -58,7 +59,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
                 }}
                 className="rounded-full border border-white/15 bg-white/10 px-5 py-2.5 text-xs font-bold text-zinc-300 transition hover:bg-white/20 hover:text-white active:scale-95"
               >
-                Reset Cache &amp; Reload
+                Clear Cache &amp; Reload
               </button>
             </div>
           </section>

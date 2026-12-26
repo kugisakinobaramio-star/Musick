@@ -977,13 +977,15 @@ export async function searchArtists(query: string): Promise<{
               const rawLower = item.name.normalize('NFKC').toLowerCase().trim();
               let s = 0;
               if (areArtistNamesEquivalent(item.name, query)) s += 1200;
-              else if (targetKey && key.startsWith(targetKey)) s += 550;
+              else if (targetKey && key.startsWith(targetKey)) s += 650;
               else if (q && rawLower.includes(q)) s += 260;
               else if (targetTokens.length > 0 && targetTokens.every((t) => rawLower.includes(t))) s += 180;
               if (item.id.startsWith('mb-art:')) s -= 250;
               else s += 120;
               if (item.image) s += 45;
-              if (item._fanScore > 0) s += Math.min(300, Math.log10(item._fanScore + 1) * 45);
+              if (item.isLocal) s += 750;
+              if (item._fanScore > 0) s += Math.min(480, Math.log10(item._fanScore + 1) * 65);
+              if (item._fanScore > 0 && item._fanScore < 500 && !item.isLocal) s -= 500;
               return s;
             };
             return scoreArtist(b) - scoreArtist(a);
@@ -1565,6 +1567,33 @@ const resolvedTrackCache = new Map<
 >();
 const resolvedTrackInflight = new Map<string, Promise<Track & { alternates?: string[] }>>();
 const failedResolveUntil = new Map<string, number>();
+
+export function getMusicApiMemoryCacheStats() {
+  const now = Date.now();
+  let resolvedStreams = 0;
+  for (const [id, entry] of resolvedTrackCache.entries()) {
+    if (entry.expiresAt <= now) resolvedTrackCache.delete(id);
+    else resolvedStreams += 1;
+  }
+  let failedBlocks = 0;
+  for (const [id, until] of failedResolveUntil.entries()) {
+    if (until <= now) failedResolveUntil.delete(id);
+    else failedBlocks += 1;
+  }
+  return {
+    resolvedStreams,
+    failedBlocks,
+    inflightRequests: resolvedTrackInflight.size,
+  };
+}
+
+export function clearMusicApiMemoryCaches(): number {
+  const count = resolvedTrackCache.size + failedResolveUntil.size;
+  resolvedTrackCache.clear();
+  failedResolveUntil.clear();
+  resolvedTrackInflight.clear();
+  return count;
+}
 
 export async function resolveTrackStreams(
   track: Track,

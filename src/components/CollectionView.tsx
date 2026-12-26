@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { CollectionTarget, Track } from '../types/music';
+import type { CollectionTarget, MusicLanguage, MusicRegion, Track } from '../types/music';
 import { extractPrimaryArtistName } from '../utils/artistProfile';
 import { isCollectionFullyDownloaded } from '../utils/offlineStore';
 import { formatTime, sortTracks } from '../utils/playerEngine';
@@ -40,6 +40,8 @@ interface CollectionViewProps {
   onMoveTrack?: (fromIndex: number, toIndex: number) => void;
   onRemoveTrack?: (removeIndex: number) => void;
   suggestionCandidates: Track[];
+  region?: MusicRegion;
+  preferredLanguages?: MusicLanguage[];
 }
 
 export function CollectionView({
@@ -61,6 +63,8 @@ export function CollectionView({
   onMoveTrack,
   onRemoveTrack,
   suggestionCandidates,
+  region,
+  preferredLanguages,
 }: CollectionViewProps) {
   const [filterText, setFilterText] = useState('');
   const [sortBy, setSortBy] = useState<'default' | 'title' | 'artist' | 'duration'>('default');
@@ -121,7 +125,9 @@ export function CollectionView({
               {collection.title}
             </h1>
             <p className="mt-1.5 font-mono-num text-xs font-medium text-zinc-200/90 sm:text-sm">
-              {sorted.length} {sorted.length === 1 ? 'song' : 'songs'}
+              {filterText.trim()
+                ? `${sorted.length} of ${collection.tracks.length} ${collection.tracks.length === 1 ? 'song' : 'songs'}`
+                : `${sorted.length} ${sorted.length === 1 ? 'song' : 'songs'}`}
               {durationLabel}
             </p>
             {collection.subtitle && (
@@ -252,16 +258,27 @@ export function CollectionView({
 
       {showFilterBar && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-violet-300/12 bg-[#120d20] p-2.5">
-          <div className="flex min-w-[160px] flex-1 items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5">
-            <Search className="h-3.5 w-3.5 text-zinc-400" />
+          <div className="relative flex min-w-[160px] flex-1 items-center gap-2 rounded-xl border border-white/[0.08] bg-black/35 px-3 py-1.5 focus-within:border-violet-400/60">
+            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             <input
               type="text"
+              autoFocus
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder="Filter tracks..."
               aria-label="Filter tracks in playlist"
-              className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
+              className="w-full bg-transparent pr-6 text-xs text-white placeholder-zinc-500 focus:outline-none"
             />
+            {filterText && (
+              <button
+                type="button"
+                onClick={() => setFilterText('')}
+                aria-label="Clear track filter"
+                className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
           <select
             aria-label="Sort tracks"
@@ -269,20 +286,33 @@ export function CollectionView({
             onChange={(e) =>
               setSortBy(e.target.value as 'default' | 'title' | 'artist' | 'duration')
             }
-            className="rounded-xl bg-black/30 px-3 py-1.5 text-xs font-semibold text-zinc-200 focus:outline-none"
+            className="rounded-xl border border-white/[0.08] bg-[#1a1330] px-3 py-1.5 text-xs font-semibold text-zinc-200 focus:border-violet-400/60 focus:outline-none"
           >
-            <option value="default">Custom order</option>
-            <option value="title">Title</option>
-            <option value="artist">Artist</option>
-            <option value="duration">Duration</option>
+            <option value="default" className="bg-[#120d20] text-zinc-100">Custom order</option>
+            <option value="title" className="bg-[#120d20] text-zinc-100">Title</option>
+            <option value="artist" className="bg-[#120d20] text-zinc-100">Artist</option>
+            <option value="duration" className="bg-[#120d20] text-zinc-100">Duration</option>
           </select>
         </div>
       )}
 
       {/* Clean Minimalist Track List matching Screen 6 */}
       {sorted.length === 0 ? (
-        <div className="mt-6 rounded-2xl bg-white/[0.03] p-6 text-sm text-zinc-400">
-          No tracks found here yet. Play or like songs to fill this collection.
+        <div className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] px-6 py-8 text-center text-sm text-zinc-400">
+          {filterText.trim() ? (
+            <>
+              <p>No tracks match &ldquo;{filterText.trim()}&rdquo;.</p>
+              <button
+                type="button"
+                onClick={() => setFilterText('')}
+                className="rounded-full border border-violet-400/35 bg-[#8B5CF6]/15 px-4 py-1.5 text-xs font-bold text-[#EDE9FE] transition hover:bg-[#8B5CF6]/25"
+              >
+                Clear filter
+              </button>
+            </>
+          ) : (
+            <p>No tracks found here yet. Play or like songs to fill this collection.</p>
+          )}
         </div>
       ) : (
         <div className="mt-5">
@@ -479,6 +509,8 @@ export function CollectionView({
           <SuggestedMusic
             title="Fits this playlist"
             description="Recommendations shaped by the shared sound across this collection."
+            region={region}
+            preferredLanguages={preferredLanguages}
             sourceTracks={sorted}
             candidates={suggestionCandidates}
             onPlay={(track) => onPlayList([track], 0)}

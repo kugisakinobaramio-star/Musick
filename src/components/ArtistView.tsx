@@ -244,7 +244,7 @@ export function ArtistView({
   if (loading) {
     return (
       <section aria-busy="true" aria-label={`Loading ${target.name}`} className="space-y-6 pb-10">
-        <div className="flex flex-col gap-5 rounded-2xl bg-[#161918] p-6 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-5 rounded-2xl border border-white/[0.06] bg-[#120d20] p-6 sm:flex-row sm:items-end">
           <div className="h-36 w-36 shrink-0 animate-pulse rounded-full bg-white/[0.07] sm:h-44 sm:w-44" />
           <div className="flex-1 space-y-3">
             <div className="h-4 w-28 animate-pulse rounded bg-white/[0.06]" />
@@ -269,7 +269,7 @@ export function ArtistView({
         <button
           type="button"
           onClick={() => setReloadNonce((n) => n + 1)}
-          className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#1DB954] px-5 text-sm font-bold text-black hover:bg-[#32d46a]"
+          className="musickk-glow-btn mt-4 inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-bold"
         >
           <RefreshCw className="h-4 w-4" />
           Try again
@@ -291,10 +291,14 @@ export function ArtistView({
       className="@container mx-auto w-full max-w-[1440px] space-y-8 pb-12"
     >
       {/* Artist Hero */}
-      <header className="relative isolate overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#1e2c23] via-[#151917] to-[#121212] p-5 sm:p-7">
+      <header className="relative isolate overflow-hidden rounded-2xl border border-violet-300/12 bg-gradient-to-b from-[#1d1333] via-[#120d20] to-[#0b0714] p-5 sm:p-7">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_25%_0%,rgba(29,185,84,0.22),transparent_55%)]"
+          className="pointer-events-none absolute inset-0 -z-10"
+          style={{
+            background:
+              'radial-gradient(ellipse at 25% 0%, rgba(var(--accent-rgb), 0.24), transparent 58%)',
+          }}
         />
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end">
           <div className="h-36 w-36 shrink-0 overflow-hidden rounded-full border border-white/10 bg-black shadow-2xl sm:h-44 sm:w-44">
@@ -310,7 +314,7 @@ export function ArtistView({
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-zinc-300">
               {artist?.isVerified ? (
                 <>
-                  <BadgeCheck className="h-4 w-4 text-[#62f58a]" aria-hidden="true" />
+                  <BadgeCheck className="h-4 w-4 text-[var(--accent-emerald)]" aria-hidden="true" />
                   <span>Verified Artist</span>
                 </>
               ) : (
@@ -338,7 +342,7 @@ export function ArtistView({
               type="button"
               onClick={() => onPlayList(topPlayableList, 0, false)}
               aria-label={`Play top songs by ${artistName}`}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#1DB954] px-5 text-sm font-extrabold text-black shadow-lg transition hover:scale-[1.02] hover:bg-[#32d46a] active:scale-[0.98]"
+              className="musickk-glow-btn inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-extrabold shadow-lg transition hover:scale-[1.02] active:scale-[0.98]"
             >
               <Play className="h-4 w-4 fill-current" />
               Play
@@ -351,7 +355,7 @@ export function ArtistView({
             aria-pressed={followed}
             className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-bold transition ${
               followed
-                ? 'border-[#1DB954] bg-[#1DB954]/15 text-[#8ff9af] hover:bg-[#1DB954]/25'
+                ? 'border-[var(--accent-emerald)]/60 bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-soft)] hover:bg-[rgba(var(--accent-rgb),0.24)]'
                 : 'border-white/20 bg-white/[0.04] text-white hover:border-white hover:bg-white/10'
             }`}
           >
@@ -451,7 +455,7 @@ export function ArtistView({
               No popular tracks returned for {artistName} right now. Try searching songs directly.
             </div>
           ) : (
-            <div className="space-y-1 rounded-xl border border-white/[0.06] bg-[#131514] p-2">
+            <div className="space-y-1 rounded-xl border border-white/[0.06] bg-[#100b1d] p-2">
               {popularTracks.map((track, idx) => {
                 const isCurrent = track.id === currentTrackId;
                 const isLiked = Boolean(likedMap[track.id]);
@@ -463,7 +467,7 @@ export function ArtistView({
                     key={`popular-${artist?.id || target.id}-${track.id}-${idx}`}
                     data-testid="artist-popular-row"
                     className={`group flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl px-2 py-2 transition sm:flex-nowrap sm:rounded-lg ${
-                      isCurrent ? 'bg-[#1DB954]/10' : 'hover:bg-white/[0.05]'
+                      isCurrent ? 'bg-[rgba(var(--accent-rgb),0.14)] ring-1 ring-[rgba(var(--accent-rgb),0.24)]' : 'hover:bg-white/[0.05]'
                     }`}
                   >
                     <button
@@ -473,7 +477,7 @@ export function ArtistView({
                       className="w-5 shrink-0 text-center font-mono-num text-xs font-semibold text-zinc-400 group-hover:text-white"
                     >
                       {isCurrent && isPlaying ? (
-                        <span className="text-[#1DB954]">♫</span>
+                        <span className="text-[var(--accent-emerald)]">♫</span>
                       ) : (
                         idx + 1
                       )}
@@ -577,7 +581,7 @@ export function ArtistView({
               <h2 id="artist-latest-release" className="mb-3 text-xl font-extrabold tracking-tight text-white">
                 Latest Release
               </h2>
-              <div className="flex items-center gap-4 rounded-xl border border-white/[0.08] bg-[#161a17] p-4">
+              <div className="flex items-center gap-4 rounded-xl border border-violet-300/12 bg-[#120d21] p-4">
                 <button
                   type="button"
                   onClick={() => onOpenAlbum(pageData.latestRelease!)}
@@ -595,7 +599,7 @@ export function ArtistView({
                 </button>
 
                 <div className="min-w-0 flex-1">
-                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[#7cf7a3]">
+                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--accent-soft)]">
                     {[pageData.latestRelease.year, pageData.latestRelease.type]
                       .filter(Boolean)
                       .join(' · ') || 'New Release'}
@@ -619,7 +623,7 @@ export function ArtistView({
                       <button
                         type="button"
                         onClick={() => onPlayList(pageData.latestRelease!.tracks, 0)}
-                        className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1DB954] px-3.5 text-xs font-extrabold text-black hover:bg-[#32d46a]"
+                        className="musickk-glow-btn inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-extrabold"
                       >
                         <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
                         Play
@@ -640,7 +644,7 @@ export function ArtistView({
           )}
 
           {artist?.bio && (
-            <section aria-labelledby="artist-about-heading" className="rounded-xl border border-white/[0.07] bg-[#141615] p-4">
+            <section aria-labelledby="artist-about-heading" className="rounded-xl border border-white/[0.07] bg-[#100b1d] p-4">
               <h2 id="artist-about-heading" className="text-sm font-extrabold uppercase tracking-wider text-zinc-300">
                 About {artistName}
               </h2>
@@ -651,7 +655,7 @@ export function ArtistView({
                 <button
                   type="button"
                   onClick={() => setBioExpanded((v) => !v)}
-                  className="mt-2 text-xs font-bold text-[#7cf7a3] hover:underline"
+                  className="mt-2 text-xs font-bold text-[var(--accent-soft)] hover:underline"
                 >
                   {bioExpanded ? 'Show less' : 'Read full bio'}
                 </button>
@@ -719,7 +723,7 @@ export function ArtistView({
                       alt={album.name}
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                     />
-                    <span className="absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full bg-[#1DB954] text-black opacity-0 shadow-lg transition group-hover:opacity-100">
+                    <span className="musickk-glow-btn absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full opacity-0 shadow-lg transition group-hover:opacity-100">
                       <Play className="h-4 w-4 fill-current pl-0.5" />
                     </span>
                   </div>
@@ -747,7 +751,7 @@ export function ArtistView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex min-h-10 items-center gap-2 rounded-full border border-white/[0.08] bg-[#18181b] px-3.5 focus-within:border-[#1DB954]/60">
+            <label className="flex min-h-10 items-center gap-2 rounded-full border border-white/[0.08] bg-[#150f27] px-3.5 focus-within:border-[var(--accent-emerald)]/60">
               <Search className="h-3.5 w-3.5 text-zinc-400" />
               <input
                 type="search"

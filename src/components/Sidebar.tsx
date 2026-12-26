@@ -315,7 +315,7 @@ export function Sidebar({
               onCloseMobile();
             }}
             className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
-              activeView === 'settings' || activeView === 'profile' || activeView === 'personalise'
+              activeView === 'settings'
                 ? 'bg-[#8B5CF6]/20 text-[#DDD6FE]'
                 : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
             }`}
